@@ -36,6 +36,7 @@ export class Engine{
  }
  async raw(id:string){const r=await this.db.get(this.key('journeys'),id) as Row<Journey>|undefined;if(!r)fail(404,'NOT_FOUND','Journey not found.');return r}
  async owned(id:string){const r=await this.raw(id);if(r.data.user!==this.user)fail(403,'FORBIDDEN','This journey belongs to another visitor.');return r}
+ async preorder(id:string,requested:{id:string,quantity:number}[]){return this.atomic(async()=>{const r=await this.owned(id),j=r.data;if(!['reserved','active'].includes(j.state)||j.expires<=this.now())fail(409,'JOURNEY_CLOSED','This journey is no longer active.');if(j.order&&j.order.status!=='Placed')fail(409,'ORDER_STARTED','The restaurant has already started preparing this order.');const venue=await this.venue(j.venue);if(!venue)fail(404,'VENUE_NOT_FOUND','Restaurant unavailable.');const menu=menuForVenue(venue),items=requested.map(x=>{const dish=menu.find(m=>m.id===x.id);if(!dish)fail(422,'MENU_ITEM','One selected dish is unavailable.');return {...dish,quantity:x.quantity}});if(!items.length)fail(422,'MENU_EMPTY','Select at least one dish.');const next={...j,order:{items,status:'Placed' as const}};return [next,[write(this.key('journeys'),id,r,next)]]})}
  async release(id:string,state:'cancelled'|'expired'){return this.atomic(async()=>{
   const row=state==='cancelled'?await this.owned(id):await this.raw(id),j=row.data
   if(['expired','cancelled','used'].includes(j.state)||(state==='expired'&&j.expires>this.now()))return [false,[]]

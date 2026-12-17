@@ -354,20 +354,18 @@ function Orders({ venue }: { venue: string }) {
       <Notice message={d.error || a.error} />
       {d.value?.length === 0 && <p>No incoming orders or shared locations.</p>}
       {d.value?.map((j) => {
-        const next = (
+        const next = j.order && (
           {
             Placed: "Preparing",
             Preparing: "Ready",
             Ready: "Collected",
           } as Record<string, string>
-        )[j.order?.status];
+        )[j.order.status];
         return (
           <article className="row" key={j.id}>
             <div>
               <b>{j.order ? j.order.items.map((item: any) => `${item.name} × ${item.quantity}`).join(", ") : "Incoming walker"}</b>
-              <p>
-                #{j.id.slice(0, 8)} · {j.order?.status} · {j.state}
-              </p>
+              {j.order && <p>#{j.id.slice(0, 8)} · Cooking stage: <b>{j.order.status}</b> · {j.state}</p>}
               {j.location && (
                 <a
                   href={
@@ -381,6 +379,7 @@ function Orders({ venue }: { venue: string }) {
                   {new Date(j.location.time).toLocaleTimeString()}
                 </a>
               )}
+              {!j.location && j.order && <p>Live map unavailable until the customer enables “Share location with restaurant”.</p>}
               {j.route?.line && <Atlas items={profiles.value?.filter(v => v.id === venue) ?? []} line={j.route.line} position={j.location ?? undefined} />}
               {j.etaMinutes && <p>Estimated arrival: {j.etaMinutes} minutes</p>}
             </div>

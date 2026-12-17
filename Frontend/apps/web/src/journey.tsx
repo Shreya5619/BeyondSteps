@@ -9,7 +9,7 @@ import {
   Ticket,
   Wallet as WalletIcon,
 } from "lucide-react";
-import { venues, type VenueRecord } from "../../../packages/contracts/catalog";
+import { venues, menuForVenue, type VenueRecord } from "../../../packages/contracts/catalog";
 import { api, auth, demo, useData, useAction } from "./client";
 import { Atlas, Notice } from "./discover";
 export function Wallet() {
@@ -87,7 +87,8 @@ export function Journey() {
     [tick, setTick] = useState(Date.now()),
     [message, setMessage] = useState(""),
     [route, setRoute] = useState<any>(),
-    [position, setPosition] = useState<{ lat: number; lon: number }>();
+    [position, setPosition] = useState<{ lat: number; lon: number }>(),
+    [orderQuantities, setOrderQuantities] = useState<Record<string, number>>({});
   function stop() {
     if (watch.current !== undefined)
       navigator.geolocation.clearWatch(watch.current);
@@ -262,6 +263,17 @@ export function Journey() {
                 <section className="slab">
                   <h3>Preorder · {j.order.status === "Preparing" ? "Cooking started" : j.order.status === "Ready" ? "Cooking finished" : j.order.status}</h3>
                   <ul>{j.order.items.map((item: any) => <li key={item.id}>{item.name} × {item.quantity} · ₹{(item.price * item.quantity).toFixed(2)}</li>)}</ul>
+                </section>
+              )}
+              {!j.order && v && (
+                <section className="menuList">
+                  <h3>Preorder while walking</h3>
+                  <p>Choose dishes now and the restaurant will see your route and ETA.</p>
+                  {menuForVenue(v).map((item) => {
+                    const quantity = orderQuantities[item.id] ?? 0;
+                    return <article className="row" key={item.id}><div><b>{item.name}</b><p>{item.description}</p><small>₹{item.price.toFixed(2)}</small></div><div className="quantity"><button type="button" disabled={!quantity} onClick={() => setOrderQuantities({...orderQuantities,[item.id]:Math.max(0,quantity-1)})}>−</button><strong>{quantity}</strong><button type="button" onClick={() => setOrderQuantities({...orderQuantities,[item.id]:Math.min(20,quantity+1)})}>+</button></div></article>;
+                  })}
+                  <button className="warm" disabled={a.busy || !Object.values(orderQuantities).some(Boolean)} onClick={() => a.run(async () => { const items=Object.entries(orderQuantities).filter(([,quantity])=>quantity>0).map(([id,quantity])=>({id,quantity})); d.set(await api(path+"/preorder",{items})); setOrderQuantities({}); })}>Send preorder to restaurant</button>
                 </section>
               )}
               {j.mode === "walk" && (

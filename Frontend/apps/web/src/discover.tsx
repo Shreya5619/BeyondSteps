@@ -481,10 +481,16 @@ export function Detail() {
   const options = (offers.value ?? [])
     .filter((o) => o.venue === id)
     .sort((a, b) => a.targetKm - b.targetKm);
+  // When the customer is beyond the largest walking tier, keep the choice
+  // focused on the best available reward instead of showing a list where
+  // every tier is disabled.
+  const highest = options[options.length - 1];
+  const beyondMaxKm = !!preview && !!highest && preview.distance > highest.targetKm * 1000;
+  const displayOptions = beyondMaxKm && highest ? [highest] : options;
   // A straight-line fallback still gives the visitor a usable route when the
   // AWS provider is temporarily unavailable. The distance rule remains active.
   const eligible = (o: Offer) =>
-    mode === "counter" || (preview && o.targetKm * 1000 >= preview.distance);
+    mode === "counter" || (beyondMaxKm && o.id === highest?.id) || (preview && o.targetKm * 1000 >= preview.distance);
   const recommended = options.find(eligible),
     offer =
       options.find((o) => o.id === selected && eligible(o)) ?? recommended;
@@ -552,7 +558,7 @@ export function Detail() {
             </select>
           </label>
           <p>Longer walks add a detour to reach the selected distance.</p>
-          {options.map((o) => (
+          {displayOptions.map((o) => (
             <label className="row" key={o.id}>
               <input
                 type="radio"
