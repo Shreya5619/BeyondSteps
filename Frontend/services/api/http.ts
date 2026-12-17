@@ -1,53 +1,63 @@
 import {z} from 'zod'
 import {randomUUID} from 'node:crypto'
-import {Engine,Problem,customerView,fail,fixSchema,write} from './engine'
-import {member,publish,redeem,dashboard,venueId} from './merchant'
+import {Engine,Problem,customerView,hash,fail,fixSchema,write} from './engine'
+import {member,publish,redeem,dashboard,venueId,registerRestaurant,restaurantProfile} from './merchant'
 import {conditions,route} from './providers'
-import {venues} from '../../packages/contracts/catalog'
+import {venues,type VenueRecord} from '../../packages/contracts/catalog'
 import {CloudStore,type Store} from './store'
+import {signedPhotoUrl,uploadRestaurantPhoto} from './photos'
 export type RequestInfo={path:string,method:string,headers:Record<string,string|undefined>,body?:string,actor?:string,query?:Record<string,string|undefined>}
+async function presentVenue(v:VenueRecord){return v.imageKey?{...v,imageUrl:await signedPhotoUrl(v.imageKey)}:v}
 export async function dispatch(db:Store,req:RequestInfo){const requestId=randomUUID()
- try{const [,scope,...parts]=req.path.split('/');const path='/'+parts.join('/'),demo=scope==='demo'
+ try{if(req.method==='OPTIONS')return {statusCode:204,body:''}
+ const [,scope,...parts]=req.path.split('/');const path='/'+parts.join('/'),demo=scope==='demo'
  if(!demo&&scope!=='live')fail(404,'NOT_FOUND','Unknown API.')
  const room=req.headers['x-demo-room'];if(demo&&!z.string().uuid().safeParse(room).success)fail(400,'ROOM_REQUIRED','Open a demo workspace first.')
  const actor=demo?(req.headers['x-demo-role']==='merchant'?'counter':'guest'):req.actor
  if(!actor)fail(401,'SIGN_IN','Sign in to continue.')
  const e=new Engine(db,demo?'demo:'+room:'live',actor),method=req.method
- if((req.body?.length??0)>16000)fail(413,'TOO_LARGE','Request too large.')
+ if((req.body?.length??0)>(path==='/merchant/photo'?7000000:16000))fail(413,'TOO_LARGE','Request too large.')
  let input:any={};if(req.body){try{input=JSON.parse(req.body)}catch{fail(400,'BAD_JSON','Invalid JSON.')}if(!input||typeof input!=='object'||Array.isArray(input))fail(422,'BAD_INPUT','Expected a JSON object.')}
  const q=req.query??{},pieces=path.split('/'),id=pieces[2],action=pieces[3];let result:unknown
- if(path==='/venues'&&method==='GET')result=venues.filter(v=>!q.area||v.area===q.area)
+ if(path==='/venues'&&method==='GET'){const rows=await db.list('catalog#venues'),existing=new Set(rows.map(r=>r.sk)),missing=venues.filter(v=>!existing.has(v.id));if(missing.length)await db.commit(missing.map(v=>write('catalog#venues',v.id,undefined,v)));const records=await db.list('catalog#venues');result=await Promise.all(records.map(r=>r.data as VenueRecord).filter(v=>!q.area||v.area===q.area).map(presentVenue))}
+ else if(path==='/leaderboard'&&method==='GET'){const totals=new Map<string,number>();for(const {data:j} of await db.list(e.key('journeys')))if(j.distance>0)totals.set(j.user,(totals.get(j.user)??0)+j.distance);result=[...totals].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([user,distance])=>({name:user===actor?'You':'Walker '+hash(user).slice(0,6),distance}))}
  else if(path==='/offers'&&method==='GET')result=(await e.offers()).filter(o=>o.status==='active'&&o.end>e.now()&&o.start<=e.now()&&o.remaining>0)
  else if(path==='/conditions'&&method==='GET')result=await conditions(e,q.area??'Indiranagar')
  else if(path==='/routes/preview'&&method==='POST')result=await route(e,venueId.parse(input.venue),fixSchema.pick({lat:true,lon:true}).parse(input.from),z.number().min(1).max(4).optional().parse(input.targetKm))
- else if(path==='/journeys'&&method==='POST')result={id:await e.reserve(z.string().max(80).parse(input.offer),z.enum(['walk','counter']).parse(input.mode),z.string().uuid().parse(req.headers['idempotency-key']))}
+ else if(path==='/journeys'&&method==='POST')result={id:await e.reserve(z.string().max(80).parse(input.offer),z.enum(['walk','counter']).parse(input.mode),z.string().uuid().parse(req.headers['idempotency-key']),z.object({preorder:z.boolean().optional(),share:z.boolean().optional()}).parse(input))}
  else if(pieces[1]==='journeys'&&id){await e.owned(id);await e.expire(id)
  if(method==='GET'&&!action)result=customerView((await e.owned(id)).data)
  else if(method==='POST'&&action==='cancel'){await e.release(id,'cancelled');result={ok:true}}
  else if(method==='POST'&&action==='token')result=await e.token(id)
- else if(method==='POST'&&action)result=customerView(await e.change(id,action,action==='samples'?input.samples:input.mode))
+ else if(method==='POST'&&action)result=customerView(await e.change(id,action,action==='samples'?input.samples:action==='sharing'?input.share:input.mode))
  else fail(404,'NOT_FOUND','Unknown journey action.')}
  else if(path==='/wallet'&&method==='GET')result=(await e.wallet()).map(customerView)
  else if(path==='/merchant/request'&&method==='POST'){
  const venue=venueId.parse(input.venue),pk='membership-requests#'+venue
+ if(!venues.some(v=>v.id===venue)&&!await db.get('catalog#venues',venue))fail(404,'VENUE_NOT_FOUND','Unknown restaurant.')
  if(demo)fail(400,'DEMO_MEMBER','The demo counter already has access.')
  const row=await db.get(pk,actor)
  if(!row&&!await db.commit([write(pk,actor,undefined,{requestedAt:e.now(),status:'pending'})]))fail(409,'BUSY','Reload to check your request.')
  result={status:'pending'}
  }
+ else if(path==='/merchant/photo'&&method==='POST'){if(demo)fail(401,'SIGN_IN','Sign in as a restaurant to upload an image.');result=await uploadRestaurantPhoto(actor,input)}
+ else if(path==='/merchant/signup'&&method==='POST')result=await registerRestaurant(e,input)
+ else if(path==='/merchant/profile'&&method==='GET'){const profile=await restaurantProfile(e);result={profile:profile?await presentVenue(profile):null}}
  else if(pieces[1]==='merchant'){const venue=venueId.parse(input.venue??q.venue);await member(e,venue)
  if(path==='/merchant/dashboard'&&method==='GET')result=await dashboard(e,venue)
+ else if(path==='/merchant/orders'&&method==='GET'){const refs=await db.list(e.key('visits#'+venue));const list=await Promise.all(refs.map(async r=>{await e.expire(r.sk);return (await e.raw(r.sk)).data}));result=list.filter(j=>j.order||j.share&&j.state==='active').sort((a,b)=>b.created-a.created).map(j=>({id:j.id,order:j.order,state:j.state,location:j.share&&j.state==='active'&&j.last?{lat:j.last.lat,lon:j.last.lon,time:j.last.time}:null}))}
+ else if(path==='/merchant/orders'&&method==='POST'){const status=z.enum(['Preparing','Ready','Collected']).parse(input.status);result=await e.atomic(async()=>{const r=await e.raw(z.string().uuid().parse(input.id)),j=r.data;if(j.venue!==venue||!j.order)fail(404,'ORDER','Order unavailable.');if(['cancelled','expired'].includes(j.state)||j.expires<=e.now()&&j.state!=='used')fail(409,'CLOSED','Order closed.');if(j.order.status===status)return [true,[]];if(({Preparing:'Placed',Ready:'Preparing',Collected:'Ready'})[status]!==j.order.status)fail(409,'STATUS','Refresh the order before updating.');return [true,[write(r.pk,r.sk,r,{...j,order:{...j.order,status}})]]})}
  else if(path==='/merchant/offers'&&method==='POST')result=await publish(e,input)
  else if(path==='/merchant/offers/archive'&&method==='POST'){
  const id=z.string().max(80).parse(input.id);const current=await e.offer(id)
  if(current.data.venue!==venue)fail(403,'WRONG_VENUE','This campaign belongs to another venue.')
  result=await publish(e,{...current.data,status:'paused',end:Math.max(current.data.start+1,Math.min(current.data.end,e.now()))})
  }
- else if(path==='/merchant/settings'){const pk=e.key('settings'),row=await db.get(pk,venue);if(method==='GET')result=row?.data??{hours:'08:00–20:00',access:venues.find(v=>v.id===venue)?.stepFree?'Step-free entrance':'Entrance has a step'}
+ else if(path==='/merchant/settings'){const pk=e.key('settings'),row=await db.get(pk,venue),profile=venues.find(v=>v.id===venue)??(await db.get('catalog#venues',venue))?.data;if(method==='GET')result=row?.data??{hours:profile?.hours??'08:00–20:00',access:profile?.stepFree?'Step-free entrance':'Entrance has a step'}
  else if(method==='POST'){const data=z.object({hours:z.string().trim().min(2).max(100),access:z.string().trim().min(2).max(160)}).parse(input);if(!await db.commit([write(pk,venue,row,data)]))fail(409,'BUSY','Settings changed. Reload and retry.');result=data}else fail(405,'METHOD','Unknown method.')}
  else if(method==='POST'&&pieces[2]==='redeem'&&['preview','confirm'].includes(action))result=await redeem(e,venue,z.string().parse(input.token),action==='confirm')
  else fail(404,'NOT_FOUND','Unknown merchant action.')}
- else if(pieces[1]==='venue'&&method==='GET'){const v=venues.find(v=>v.id===id);if(!v)fail(404,'NOT_FOUND','Unknown venue.');result={...v,...(await db.get(e.key('settings'),id))?.data}}
+ else if(pieces[1]==='venue'&&method==='GET'){const v=venues.find(v=>v.id===id)??(await db.get('catalog#venues',id))?.data;if(!v)fail(404,'NOT_FOUND','Unknown venue.');result=await presentVenue({...v,...(await db.get(e.key('settings'),id))?.data})}
  else fail(404,'NOT_FOUND','Unknown endpoint.')
  return {statusCode:200,body:JSON.stringify(result)}
  }catch(err){const problem=err instanceof Problem?err:err instanceof z.ZodError?new Problem(422,'INVALID_INPUT',err.issues[0].message):new Problem(500,'INTERNAL','The service could not complete this request.')

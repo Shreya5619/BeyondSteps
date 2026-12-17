@@ -1,16 +1,35 @@
 import {randomUUID} from 'node:crypto'
 import {z} from 'zod'
 import {type Engine,fail,hash,write} from './engine'
-import {venues,type Offer} from '../../packages/contracts/catalog'
-export const venueId=z.string().refine(id=>venues.some(v=>v.id===id))
+import {initialOffers,venues,type Offer,type VenueRecord} from '../../packages/contracts/catalog'
+import {ownsRestaurantPhoto} from './photos'
+export const venueId=z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,79}$/)
+const menuItemInput=z.object({name:z.string().trim().min(2).max(100),description:z.string().trim().max(300).default(''),price:z.number().min(0).max(100000),diet:z.array(z.enum(['Vegan','Vegetarian','Gluten-free'])).max(3),allergens:z.string().trim().max(300).default('')})
+const restaurantInput=z.object({name:z.string().trim().min(2).max(100),description:z.string().trim().max(500).default(''),area:z.string().trim().min(2).max(80),address:z.string().trim().min(4).max(200),hours:z.string().trim().min(2).max(100),lat:z.number().min(-90).max(90),lon:z.number().min(-180).max(180),stepFree:z.boolean(),imageKey:z.string().min(1).max(200),menuItems:z.array(menuItemInput).min(1).max(40)})
 export const campaign=z.object({id:z.string().max(80).optional(),venue:venueId,title:z.string().trim().min(2).max(100),deal:z.string().trim().min(1).max(40),terms:z.string().trim().min(4).max(500),capacity:z.number().int().min(1).max(10000),start:z.number().int().nonnegative(),end:z.number().int().positive(),status:z.enum(['active','paused','draft'])}).refine(v=>v.end>v.start,'End must follow the start.')
-export async function member(e:Engine,venue:string){if(e.space.startsWith('demo:')&&e.user==='counter')return
+export async function member(e:Engine,venue:string){if(!venues.some(v=>v.id===venue)&&!await e.db.get('catalog#venues',venue))fail(404,'VENUE_NOT_FOUND','Unknown restaurant.')
+ if(e.space.startsWith('demo:')&&e.user==='counter')return
  if(!(await e.db.get('members#'+venue,e.user))?.data.approved)fail(403,'MERCHANT_ONLY','This venue requires an approved merchant account.')}
+export async function registerRestaurant(e:Engine,input:unknown){
+ if(e.space.startsWith('demo:'))fail(401,'SIGN_IN','Sign in as a restaurant to register.')
+ const v=restaurantInput.parse(input);if(!ownsRestaurantPhoto(e.user,v.imageKey))fail(403,'PHOTO_OWNER','Upload the restaurant image with this account.')
+ const ownerPk='merchant#'+e.user,owner=await e.db.get(ownerPk,'profile')
+ if(owner)fail(409,'RESTAURANT_EXISTS','This account already has a restaurant profile.')
+ const id='restaurant-'+randomUUID(),menuItems=v.menuItems.map(item=>({...item,id:randomUUID()})),diet=[...new Set(menuItems.flatMap(item=>item.diet))]
+ const allergens=[...new Set(menuItems.flatMap(item=>item.allergens.split(',').map(a=>a.trim()).filter(Boolean)))].join(', ')||'Ask restaurant staff'
+ const profile:VenueRecord={id,rating:0,diet,name:v.name,area:v.area,food:'Restaurant',special:menuItems[0].name,deal:'Seasonal offers',address:v.address,lat:v.lat,lon:v.lon,stepFree:v.stepFree,art:'restaurant',allergens,description:v.description,hours:v.hours,imageKey:v.imageKey,menuItems}
+ const changes=[write('catalog#venues',id,undefined,profile),write(ownerPk,'profile',undefined,{venue:id}),write('members#'+id,e.user,undefined,{approved:true,owner:true}),...initialOffers(profile).map(offer=>write(e.key('offers'),offer.id,undefined,offer))]
+ if(!await e.db.commit(changes))fail(409,'RESTAURANT_EXISTS','This account already has a restaurant profile.')
+ return profile
+}
+export async function restaurantProfile(e:Engine){if(e.space.startsWith('demo:'))fail(401,'SIGN_IN','Sign in as a restaurant to continue.')
+ const owner=await e.db.get('merchant#'+e.user,'profile');if(!owner)return null
+ return (await e.db.get('catalog#venues',owner.data.venue))?.data??null}
 export async function publish(e:Engine,input:unknown){const v=campaign.parse(input);await member(e,v.venue);const id=v.id??randomUUID()
  return e.atomic<Offer>(async()=>{const existing=v.id?await e.offer(id):undefined;if(existing&&existing.data.venue!==v.venue)fail(403,'WRONG_VENUE','Campaign belongs to another venue.')
  const allocated=existing?existing.data.capacity-existing.data.remaining:0
  if(v.capacity<allocated)fail(409,'CAPACITY','Capacity is below the number already allocated.')
- const data={...v,id,remaining:v.capacity-allocated,targetKm:existing?.data.targetKm??1,discountPercent:existing?.data.discountPercent??0};return [data,[write(e.key('offers'),id,existing?.row,data)]]})
+ const data={...v,id,inventoryDay:e.day(),remaining:v.capacity-allocated,targetKm:existing?.data.targetKm??1,discountPercent:Number(v.deal.match(/^(\d+(?:\.\d+)?)%/)?.[1]??0)};return [data,[write(e.key('offers'),id,existing?.row,data)]]})
 }
 export async function redeem(e:Engine,venue:string,token:string,confirm:boolean){
  await member(e,venue);const h=hash(z.string().regex(/^[A-F0-9]{24}$/,'Enter the complete coupon code.').parse(token.trim().toUpperCase()))

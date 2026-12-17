@@ -3,6 +3,35 @@
   "Transform": "AWS::Serverless-2016-10-31",
   "Description": "beyondsteps project: hosted field guide, customer authentication and transactional reward API.",
   "Resources": {
+    "RestaurantPhotos": {
+      "Type": "AWS::S3::Bucket",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "ServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256"
+              }
+            }
+          ]
+        },
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "IgnorePublicAcls": true,
+          "BlockPublicPolicy": true,
+          "RestrictPublicBuckets": true
+        },
+        "OwnershipControls": {
+          "Rules": [
+            {
+              "ObjectOwnership": "BucketOwnerEnforced"
+            }
+          ]
+        }
+      }
+    },
     "Hosting": {
       "Type": "AWS::Amplify::App",
       "Properties": {
@@ -15,7 +44,7 @@
             "Status": "200"
           }
         ],
-        "CustomHeaders": "customHeaders:\n  - pattern: '**/*'\n    headers:\n      - key: Referrer-Policy\n        value: no-referrer\n      - key: X-Content-Type-Options\n        value: nosniff\n      - key: Content-Security-Policy\n        value: \"default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self' https://*.amazonaws.com https://*.amazoncognito.com https://tile.openstreetmap.org; frame-ancestors 'none'; base-uri 'self'; object-src 'none'\"\n"
+        "CustomHeaders": "customHeaders:\n  - pattern: '**/*'\n    headers:\n      - key: Referrer-Policy\n        value: no-referrer\n      - key: X-Content-Type-Options\n        value: nosniff\n      - key: Content-Security-Policy\n        value: \"default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://*.amazonaws.com https://*.basemaps.cartocdn.com; connect-src 'self' https://*.amazonaws.com https://*.amazoncognito.com https://*.basemaps.cartocdn.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'\"\n"
       }
     },
     "Branch": {
@@ -187,6 +216,9 @@
           "Variables": {
             "TABLE": {
               "Ref": "Data"
+            },
+            "PHOTO_BUCKET": {
+              "Ref": "RestaurantPhotos"
             }
           }
         },
@@ -215,11 +247,31 @@
                 "Resource": {
                   "Fn::Sub": "arn:${AWS::Partition}:geo-routes:${AWS::Region}::provider/default"
                 }
+              },
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "s3:PutObject",
+                  "s3:GetObject"
+                ],
+                "Resource": {
+                  "Fn::Sub": "${RestaurantPhotos.Arn}/*"
+                }
               }
             ]
           }
         ],
         "Events": {
+          "LivePreflight": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": {
+                "Ref": "Http"
+              },
+              "Path": "/live/{proxy+}",
+              "Method": "OPTIONS"
+            }
+          },
           "Live": {
             "Type": "HttpApi",
             "Properties": {
