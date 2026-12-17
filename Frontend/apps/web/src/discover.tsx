@@ -1,3 +1,4 @@
+import {ArrowUpRight,Footprints as Walk,Utensils,TicketPercent} from "lucide-react";
 import React, { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
@@ -180,60 +181,44 @@ export function Home() {
       .catch((e) => setError(e.message));
   }
   return (
-    <section className="slab">
-      <span className="eyebrow">WELCOME TO BEYONDSTEPS</span>
-      <h1>Good food, better walks.</h1>
-      <p>
-        Discover neighbourhood restaurants or bring your restaurant to the
-        community.
-      </p>
-      <div className="accountChoices">
+    <>
+      <div className="welcomeBar">
+        <strong><img src="/icon.svg" width="40" height="40" alt=""/>BeyondSteps</strong>
+        <a href="#how">How it works</a>
+        <a href="#partners">For restaurants <ArrowUpRight/></a>
+      </div>
+      <div className="accountChoices welcome">
         <section>
-          <h2>Customers</h2>
-          <p>Find nearby restaurants, menus and walking rewards.</p>
-          <div className="actions">
-            <button className="warm" onClick={() => enter("customer", false)}>
-              Sign in
-            </button>
-            <button onClick={() => enter("customer", true)}>
-              Create account
-            </button>
+          <small><Walk/> Walking rewards in Bengaluru</small>
+          <h1>Walk to your<br/><em>next bite.</em></h1>
+          <p>Find a neighbourhood restaurant, choose a walking distance and earn a discount when you arrive.</p>
+          <div>
+            <button onClick={()=>enter("customer",true)}>Create account <ArrowUpRight/></button>
+            <button onClick={()=>enter("customer",false)}>Sign in</button>
           </div>
-          {!auth &&
-            (location.hostname === "localhost" ||
-              location.hostname === "127.0.0.1") && (
-              <p>
-                Local development uses the demo workspace; real accounts are
-                available on the hosted site.
-              </p>
-            )}
+          <Link to="/demo">Explore the demo →</Link>
+          <Notice message={error}/>
         </section>
-        <section>
-          <h2>Restaurants</h2>
-          <p>Register your restaurant, menu and promotions.</p>
-          <div className="actions">
-            <button className="warm" onClick={() => enter("restaurant", false)}>
-              Sign in
-            </button>
-            <button onClick={() => enter("restaurant", true)}>
-              Sign up your restaurant
-            </button>
+        <img src="/art/walk.png" alt="A walker following a route to a leafy Bengaluru café"/>
+        <div id="how">
+          <h2>How it works</h2>
+          <div>
+            <article><Utensils/><h3>Pick a restaurant</h3>Browse nearby menus and choose a coupon for your walk.</article>
+            <article><Walk/><h3>Follow your route</h3>Preview the path and start GPS tracking when you’re ready.</article>
+            <article><TicketPercent/><h3>Enjoy your reward</h3>Meet the distance goal, confirm arrival and show your QR code.</article>
           </div>
-          {!auth &&
-            (location.hostname === "localhost" ||
-              location.hostname === "127.0.0.1") && (
-              <p>
-                Local restaurant profiles are saved in the demo workspace.
-                Photo uploads require the hosted app.
-              </p>
-            )}
+        </div>
+        <section id="partners">
+          <h2>Run a restaurant?</h2>
+          <p>Share your menu and offer walking rewards to people nearby.</p>
+          <div>
+            <button onClick={()=>enter("restaurant",true)}>Sign up your restaurant <ArrowUpRight/></button>
+            <button onClick={()=>enter("restaurant",false)}>Sign in</button>
+          </div>
+          <Notice message={error}/>
         </section>
       </div>
-      <Link className="textLink" to="/demo">
-        Explore the demo
-      </Link>
-      <Notice message={error} />
-    </section>
+    </>
   );
 }
 const sample = { lat: 12.9674, lon: 77.6372 };
@@ -241,7 +226,7 @@ function origin() {
   const saved = sessionStorage.getItem("origin");
   return saved ? (JSON.parse(saved) as typeof sample) : sample;
 }
-async function locate() {
+export async function locate() {
   const p = await new Promise<GeolocationPosition>((yes, no) =>
     navigator.geolocation.getCurrentPosition(yes, no, { timeout: 12000 }),
   );
@@ -490,7 +475,7 @@ export function Detail() {
   // A straight-line fallback still gives the visitor a usable route when the
   // AWS provider is temporarily unavailable. The distance rule remains active.
   const eligible = (o: Offer) =>
-    mode === "counter" || (beyondMaxKm && o.id === highest?.id) || (preview && o.targetKm * 1000 >= preview.distance);
+    (beyondMaxKm && o.id === highest?.id) || (preview && o.targetKm * 1000 >= preview.distance);
   const recommended = options.find(eligible),
     offer =
       options.find((o) => o.id === selected && eligible(o)) ?? recommended;
@@ -550,13 +535,7 @@ export function Detail() {
         </div>
         <section>
           <h2>Choose a coupon</h2>
-          <label>
-            Participation
-            <select value={mode} onChange={(e) => setMode(e.target.value)}>
-              <option value="walk">Walk</option>
-              <option value="counter">Accessible counter pickup</option>
-            </select>
-          </label>
+          <p>Walk the route to unlock this coupon.</p>
           <p>Longer walks add a detour to reach the selected distance.</p>
           {displayOptions.map((o) => (
             <label className="row" key={o.id}>
@@ -633,7 +612,7 @@ export function Detail() {
                   })
                 }
               >
-                {mode === "walk" ? "Start journey now" : "Reserve offer"}
+                Buy coupon
               </button>
             </>
           )}

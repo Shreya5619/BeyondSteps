@@ -20,7 +20,7 @@ import {
 import { api, demo, room, useData, useAction } from "./client";
 import { Atlas, Notice } from "./discover";
 import { parseMapLocation } from "./location";
-type Stats = Offer & { used: number; reservations: number; arrivals: number };
+type Stats = Offer & { used: number; reservations: number; arrivals: number; preorders:number; placed:number; preparing:number; ready:number; sharedWalkers:number; totalWalkDistance:number; avgDistanceLeft:number };
 function Redeem({ venue }: { venue: string }) {
   const [token, setToken] = useState(""),
     [preview, setPreview] = useState<any>(),
@@ -809,6 +809,11 @@ export function Merchant() {
     rows = d.value ?? [],
     total = rows.reduce((acc, x) => acc + x.reservations, 0),
     used = rows.reduce((acc, x) => acc + x.used, 0),
+    preorders = rows.reduce((acc, x) => acc + x.preorders, 0),
+    sharedWalkers = rows.reduce((acc, x) => acc + x.sharedWalkers, 0),
+    walked = rows.reduce((acc, x) => acc + x.totalWalkDistance, 0),
+    cooking = rows.reduce((acc, x) => acc + x.preparing, 0),
+    ready = rows.reduce((acc, x) => acc + x.ready, 0),
     selected = available.find((v) => v.id === activeVenue);
   useEffect(() => {
     if (activeVenue && activeVenue !== venue) {
@@ -940,6 +945,11 @@ export function Merchant() {
                   "Conversion",
                   total ? Math.round((100 * used) / total) + "%" : "—",
                 ],
+                ["Preorders", preorders],
+                ["Cooking now", cooking],
+                ["Ready for pickup", ready],
+                ["Shared live walkers", sharedWalkers],
+                ["Distance walked", (walked / 1000).toFixed(2) + " km"],
               ].map(([t, n]) => (
                 <div key={t}>
                   <small>{t}</small>

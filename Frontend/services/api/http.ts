@@ -1,3 +1,4 @@
+import {feedback} from './roads'
 import {z} from 'zod'
 import {randomUUID} from 'node:crypto'
 import {Engine,Problem,customerView,hash,fail,fixSchema,write} from './engine'
@@ -23,11 +24,12 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  else if(path==='/leaderboard'&&method==='GET'){const totals=new Map<string,number>();for(const {data:j} of await db.list(e.key('journeys')))if(j.distance>0)totals.set(j.user,(totals.get(j.user)??0)+j.distance);result=[...totals].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([user,distance])=>({name:user===actor?'You':'Walker '+hash(user).slice(0,6),distance}))}
  else if(path==='/offers'&&method==='GET')result=(await e.offers()).filter(o=>o.status==='active'&&o.end>e.now()&&o.start<=e.now()&&o.remaining>0)
  else if(path==='/conditions'&&method==='GET')result=await conditions(e,q.area??'Indiranagar')
- else if(path==='/routes/preview'&&method==='POST')result=await route(e,venueId.parse(input.venue),fixSchema.pick({lat:true,lon:true}).parse(input.from),z.number().min(1).max(4).optional().parse(input.targetKm))
- else if(path==='/journeys'&&method==='POST')result={id:await e.reserve(z.string().max(80).parse(input.offer),z.enum(['walk','counter']).parse(input.mode),z.string().uuid().parse(req.headers['idempotency-key']),z.object({preorder:z.boolean().optional(),share:z.boolean().optional(),preorderItems:z.array(z.object({id:z.string().max(100),quantity:z.number().int().min(1).max(20)})).max(20).optional()}).parse(input))}
+ else if(path==='/routes/preview'&&method==='POST')result=await route(e,venueId.parse(input.venue),fixSchema.pick({lat:true,lon:true}).parse(input.from),z.number().min(0).max(4).optional().parse(input.targetKm))
+ else if(path==='/journeys'&&method==='POST')result={id:await e.reserve(z.string().max(80).parse(input.offer),'walk',z.string().uuid().parse(req.headers['idempotency-key']),z.object({preorder:z.boolean().optional(),share:z.boolean().optional(),preorderItems:z.array(z.object({id:z.string().max(100),quantity:z.number().int().min(1).max(20)})).max(20).optional()}).parse(input))}
  else if(pieces[1]==='journeys'&&id){await e.owned(id);await e.expire(id)
  if(method==='GET'&&!action)result=customerView((await e.owned(id)).data)
  else if(method==='POST'&&action==='cancel'){await e.release(id,'cancelled');result={ok:true}}
+ else if(method==='POST'&&action==='feedback')result=await feedback(e,id,input)
  else if(method==='POST'&&action==='token')result=await e.token(id)
  else if(method==='POST'&&action==='preorder')result=customerView(await e.preorder(id,z.array(z.object({id:z.string().max(100),quantity:z.number().int().min(1).max(20)})).max(20).parse(input.items)))
  else if(method==='POST'&&action)result=customerView(await e.change(id,action,action==='samples'?input.samples:action==='sharing'?input.share:input.mode))

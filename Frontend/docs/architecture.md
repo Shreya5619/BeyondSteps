@@ -27,7 +27,9 @@ Each coupon belongs to a single journey. The server stores a SHA-256 digest of a
 
 Cognito authorization-code flow uses PKCE and a public client. Session storage is managed by oidc-client-ts. Only the API Gateway JWT actor may act on a live journey. Each merchant operation checks an administrator-assigned venue membership. The demo uses a random workspace capability shared by the two demo roles. Treat its counter link as private. Demo requests cannot select the live partition.
 
-Only the latest accepted GPS reading and an estimated distance are saved. Completion, cancellation and expiry clear the reading. Erasing a journey's location from Profile also resets its distance. The local JSON store is development data, stored under the ignored .local directory. Merchant dashboards return aggregate counts. The application does not log location samples or coupon strings.
+The journey stores the latest GPS fix plus up to 96 hashed grid identifiers and first-visit distances for readings accurate to 35 m. Grid identifiers are approximate location data and may be reversible by enumeration. Completion clears the fix. Cancellation, expiry, profile erasure or feedback submission clear the grid history. Skipping leaves it available for later review. Profile erasure resets distance but does not retract submitted ratings.
+
+After merchant confirmation, a single review and area updates commit together. Each area stores a weighted score sum and count with a 60-day half-life and three neutral prior votes. Whole-walk reports have quarter weight across multiple areas. Candidate ranking samples geometry every 20 m, balances length-weighted quality and the worst local score against extra distance and turns, and excludes short candidates whenever a qualifying route exists. No qualifying candidate yields an explicit shortfall. The demo workspace is isolated from live reports.
 
 ## External services
 

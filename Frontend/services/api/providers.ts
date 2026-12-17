@@ -1,3 +1,4 @@
+import {balanced} from './roads'
 import {GeoRoutesClient,CalculateRoutesCommand,type CalculateRoutesCommandInput} from '@aws-sdk/client-geo-routes'
 import {venues,metres} from '../../packages/contracts/catalog'
 import {Engine,write,fail} from './engine'
@@ -14,14 +15,14 @@ export async function route(e:Engine,venue:string,from:{lat:number,lon:number},t
  const direct=metres(from,v),origin=[from.lon,from.lat],destination=[v.lon,v.lat]
  const useAwsRoutes=process.env.USE_AWS_ROUTES==='true'||!!process.env.AWS_LAMBDA_FUNCTION_NAME
  const simulated=e.space.startsWith('demo:')&&!useAwsRoutes
- console.log('[CalculateRoutes] mode',simulated?'simulated demo':'Amazon Location AWS',JSON.stringify({venue,from,targetKm}))
+
  async function calculate(via?:number[][]){
   const points=via?[origin,...via,destination]:[origin,destination]
   if(simulated){const distance=points.slice(1).reduce((sum,p,i)=>sum+metres({lon:p[0],lat:p[1]},{lon:points[i][0],lat:points[i][1]}),0);const result={distance,line:points,source:'Simulated route',durationSeconds:Math.round(distance/1.35),steps:[{instruction:'Head toward the restaurant',distance}]};console.log('[CalculateRoutes] simulated response',JSON.stringify(result));return result}
   const request:CalculateRoutesCommandInput={Origin:origin,Destination:destination,Waypoints:via?.map(Position=>({Position})),TravelMode:'Pedestrian',TravelStepType:'TurnByTurn',LegGeometryFormat:'Simple',LegAdditionalFeatures:['Summary']}
-  console.log('[CalculateRoutes] request',JSON.stringify(request))
+
   const response=await new GeoRoutesClient({}).send(new CalculateRoutesCommand(request))
-  console.log('[CalculateRoutes] response',JSON.stringify(response))
+
   const legs=response.Routes?.[0]?.Legs
   if(!legs?.length||legs.some(l=>!l.Geometry?.LineString||l.Geometry.LineString.length<2||l.PedestrianLegDetails?.Summary?.Overview?.Distance===undefined))throw Error('Missing walking route geometry')
   const line=legs.flatMap(l=>l.Geometry!.LineString!)
@@ -29,16 +30,18 @@ export async function route(e:Engine,venue:string,from:{lat:number,lon:number},t
   return {distance:legs.reduce((n,l)=>n+l.PedestrianLegDetails!.Summary!.Overview!.Distance!,0),durationSeconds:details.reduce((n,d)=>n+(d.Summary?.Overview?.Duration??0),0),line,steps,source:'Amazon Location pedestrian route'}
  }
  try{let best=await calculate();const target=(targetKm??0)*1000
-  if(target>best.distance){
+  if(targetKm===undefined)return {...best,targetKm,meetsTarget:true}
+  const routes=[best]
+  {
    const cos=Math.cos(v.lat*Math.PI/180),dx=(v.lon-from.lon)*cos,dy=v.lat-from.lat,len=Math.hypot(dx,dy)
    const perpendicular=len?[-dy/len,dx/len]:[1,0]
    const midpoint=[(from.lon+v.lon)/2,(from.lat+v.lat)/2]
    // AWS routes waypoints in the order supplied. Try increasingly wide,
-   // ordered diversions and keep the first route that reaches the coupon
+   // ordered diversions and compare routes that reach the coupon
    // distance. Coordinates are snapped to the pedestrian road network by AWS.
    const candidates:number[][][]=[]
    for(const scale of [1,1.35,1.7,2.1,2.6]){
-    const offset=Math.sqrt(Math.max(target**2-direct**2,0))/(2*111000)*scale
+    const offset=Math.max(100,Math.sqrt(Math.max(target**2-direct**2,0))/2)/111000*scale
     for(const side of [1,-1]){
      const a=[midpoint[0]+perpendicular[0]*offset*side/cos,midpoint[1]+perpendicular[1]*offset*side]
      candidates.push([a])
@@ -48,10 +51,13 @@ export async function route(e:Engine,venue:string,from:{lat:number,lon:number},t
      candidates.push([q1,q2])
     }
    }
-   for(const via of candidates.slice(0,10)){
-    try{const detour=await calculate(via);if(detour.distance>best.distance)best=detour;if(best.distance>=target)break}catch{/* Try the next ordered waypoint candidate. */}
+   for(let i=0;i<12;i+=4){
+    const batch=await Promise.allSettled(candidates.slice(i,i+4).map(calculate))
+    for(const result of batch)if(result.status==='fulfilled')routes.push(result.value)
+    if(routes.filter(r=>r.distance>=target).length>=2)break
    }
   }
-  return {...best,targetKm,meetsTarget:best.distance>=target}
+  const chosen=await balanced(e,routes,target)
+  return {...chosen,targetKm,meetsTarget:chosen.distance>=target}
  }catch{return {distance:direct,line:[origin,destination],source:'Walking route unavailable; straight-line estimate',targetKm,meetsTarget:false,unavailable:true}}
 }

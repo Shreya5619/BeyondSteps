@@ -50,6 +50,8 @@ export default function Atlas({
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map>();
   const markersRef = useRef<maplibregl.Marker[]>([]);
+  const latest = useRef({applyItems,applyLine,applyPosition});
+  latest.current = {applyItems,applyLine,applyPosition};
   const readyRef = useRef(false);
   const nav = useNavigate();
 
@@ -96,7 +98,8 @@ export default function Atlas({
 
     mapRef.current = m;
 
-    m.on("load", () => {
+    m.on("style.load", () => {
+      if (m.getSource(ROUTE_SOURCE)) return;
       // Route source + layer
       m.addSource(ROUTE_SOURCE, {
         type: "geojson",
@@ -137,9 +140,9 @@ export default function Atlas({
       readyRef.current = true;
 
       // Flush any props that arrived before the style loaded
-      applyItems(m);
-      applyLine(m);
-      applyPosition(m);
+      latest.current.applyItems(m);
+      latest.current.applyLine(m);
+      latest.current.applyPosition(m);
     });
 
     return () => {
@@ -245,7 +248,7 @@ export default function Atlas({
       ],
     });
     // Keep the walker in view as GPS updates arrive, like navigation mode.
-    m.easeTo({ center: [position.lon, position.lat], duration: 450 });
+    if (!line?.length) m.easeTo({ center: [position.lon, position.lat], duration: 450 });
   }
 
   // -------------------------------------------------------------------------

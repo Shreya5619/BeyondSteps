@@ -4,6 +4,7 @@ import QRCode from "qrcode";
 import {
   ArrowRight,
   Footprints,
+  Compass,
   MapPin,
   Sparkles,
   Ticket,
@@ -11,7 +12,7 @@ import {
 } from "lucide-react";
 import { venues, menuForVenue, type VenueRecord } from "../../../packages/contracts/catalog";
 import { api, auth, demo, useData, useAction } from "./client";
-import { Atlas, Notice } from "./discover";
+import { Atlas, Notice, locate } from "./discover";
 export function Wallet() {
   const w = useData<any[]>("/wallet"),
     catalog = useData<VenueRecord[]>("/venues"),
@@ -80,35 +81,23 @@ export function Journey() {
     catalog = useData<VenueRecord[]>("/venues"),
     a = useAction(),
     nav = useNavigate(),
-    watch = useRef<number>(),
     lastReroute = useRef(0),
     sending = useRef(false),
-    [tracking, setTracking] = useState(false),
+    [visible,setVisible] = useState(!document.hidden),
+    [routeError,setRouteError] = useState(""),
+    [retry,retryRoute] = useState(0),
     [tick, setTick] = useState(Date.now()),
     [message, setMessage] = useState(""),
     [route, setRoute] = useState<any>(),
     [position, setPosition] = useState<{ lat: number; lon: number }>(),
+    [heading, setHeading] = useState<number | null>(null),
     [orderQuantities, setOrderQuantities] = useState<Record<string, number>>({});
-  function stop() {
-    if (watch.current !== undefined)
-      navigator.geolocation.clearWatch(watch.current);
-    watch.current = undefined;
-    setTracking(false);
-  }
   useEffect(() => {
     const timer = setInterval(() => setTick(Date.now()), 1000);
-    const hide = () => {
-      if (document.hidden) {
-        stop();
-        setMessage(
-          "Tracking stopped when the page was hidden. Resume when ready.",
-        );
-      }
-    };
+    const hide = () => setVisible(!document.hidden);
     document.addEventListener("visibilitychange", hide);
     return () => {
       clearInterval(timer);
-      stop();
       document.removeEventListener("visibilitychange", hide);
     };
   }, [id]);
@@ -118,7 +107,7 @@ export function Journey() {
       venues.find((v) => v.id === j?.venue);
   useEffect(() => {
     if (!j?.order || !["reserved", "active"].includes(j.state)) return;
-    const timer = setInterval(() => d.reload(), 10000);
+    const timer = setInterval(() => api(path).then(d.set).catch(e=>setMessage(e.message)), 10000);
     return () => clearInterval(timer);
   }, [j?.order, j?.state]);
   useEffect(() => {
@@ -141,66 +130,62 @@ export function Journey() {
     if (!v || j.mode !== "walk" || !["active", "reserved"].includes(j.state))
       return;
     let active = true;
-    api("/routes/preview", { venue: v.id, targetKm: j.targetKm, from: origin })
+    setRouteError("");
+      api("/routes/preview", { venue: v.id, targetKm: Math.max(0, j.targetKm - (j.distance / 1000)), from: origin })
       .then((r) => {
         if (active) setRoute(r);
       })
       .catch((e) => {
-        if (active) setMessage(e.message);
+        if (active) setRouteError(e.message);
       });
     return () => {
       active = false;
     };
-  }, [v?.id, j?.targetKm, j?.mode, origin]);
+  }, [v?.id, j?.targetKm, j?.mode, origin, retry]);
   async function start() {
-    stop();
-    await api(path + "/start", {});
-    d.reload();
-    if (!navigator.geolocation)
-      throw Error("GPS unavailable. Select counter pickup.");
-    let first = true;
+    if (!navigator.geolocation) throw Error("GPS is unavailable on this device.");
+    d.set(await api(path + "/start", {}));
+  }
+  useEffect(() => {
+    if (j?.state !== "active" || !visible) return;
+    if (!navigator.geolocation) {
+      setMessage("GPS is unavailable on this device.");
+      return;
+    }
+    let live = true;
+    lastReroute.current = 0;
+    setMessage("Waiting for GPS…");
     const sendFix = async (p: GeolocationPosition) => {
-      if (sending.current) return;
+      if (!live || sending.current) return;
       sending.current = true;
       const fix = { lat: p.coords.latitude, lon: p.coords.longitude };
       setPosition(fix);
-      if (first) {
-        setOrigin(fix);
-        first = false;
-      }
+      if (typeof p.coords.heading === "number" && p.coords.heading >= 0) setHeading(p.coords.heading);
       try {
-        d.set(await api(path + "/samples", { samples: [{ lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy, time: p.timestamp }] }));
-        // Recalculate from the latest accepted position periodically so the
-        // displayed line, distance and next instruction follow the walker.
-        if (v && Date.now() - lastReroute.current > 15000) {
+        const updated=await api(path + "/samples", { samples: [{ lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy, speed: p.coords.speed ?? undefined, time: Math.round(p.timestamp) }] });
+        if (!live) return;
+        d.set(updated);
+        if (Date.now() - lastReroute.current > 15000) {
           lastReroute.current = Date.now();
-          api("/routes/preview", { venue: v.id, targetKm: j.targetKm, from: fix })
-            .then(setRoute)
-            .catch(() => undefined);
+          setOrigin(fix);
         }
-        setMessage("Location reading received and verified.");
+        setMessage(updated.accuracy ? "" : "Waiting for more precise GPS…");
       } catch (e) {
         setMessage((e as Error).message);
       } finally {
         sending.current = false;
       }
     };
-    setTracking(true);
-    navigator.geolocation.getCurrentPosition(sendFix, () => setMessage("Waiting for a precise GPS fix…"), { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
-    watch.current = navigator.geolocation.watchPosition(
-      sendFix,
-      () => {
-        stop();
-        setMessage(
-          "Location unavailable. Resume GPS or choose counter pickup.",
-        );
-      },
-      { enableHighAccuracy: true, timeout: 12000 },
-    );
-  }
-  async function complete(counter: boolean) {
-    stop();
-    await api(path + "/complete", { mode: counter ? "counter" : "walk" });
+    const watch = navigator.geolocation.watchPosition(sendFix,
+      error => setMessage(error.code === 1 ? "Allow location in browser settings and reload." : "Waiting for GPS…"),
+      {enableHighAccuracy:true, timeout:12000, maximumAge:0});
+    return () => {
+      live = false;
+      navigator.geolocation.clearWatch(watch);
+    };
+  }, [path,j?.state,visible]);
+  async function complete() {
+    await api(path + "/complete", {});
     nav("/reward/" + id);
   }
   return (
@@ -220,11 +205,15 @@ export function Journey() {
           </p>
           {["reserved", "active"].includes(j.state) ? (
             <>
-              <div className="metrics">
+              {j.state === "reserved" && <>
+                <h3>Walking route preview</h3>
+                <p>{sessionStorage.getItem("origin") ? "From your last selected location" : "From the sample Indiranagar starting point"}. Distance tracking starts when you tap Start journey.</p>
+              </>}
+              {j.state === "active" && <div className="metrics">
                 <div>
                   <small>ESTIMATED DISTANCE</small>
-                  <strong>{route ? `${Math.round(route.distance)} m` : j.distance} m</strong>
-                  {route && <small className="metric-source">planned</small>}
+                  <strong>{Math.round(j.distance)} m</strong>
+                  <small className="metric-source">verified GPS distance</small>
                 </div>
                 <div>
                   <small>GPS ACCURACY</small>
@@ -234,7 +223,7 @@ export function Journey() {
                 </div>
                 <div>
                   <small>DISTANCE LEFT</small>
-                  <strong>{j.distanceLeft === undefined ? "—" : `${Math.max(0, Math.round(j.distanceLeft))} m`}</strong>
+                    <strong>{Math.max(0, Math.round(j.targetKm * 1000 - j.distance))} m</strong>
                 </div>
                 <div>
                   <small>TIME SINCE RESERVATION</small>
@@ -242,32 +231,51 @@ export function Journey() {
                     {Math.max(0, Math.floor((tick - j.created) / 60000))} min
                   </strong>
                 </div>
-              </div>
-              {route && (
+              </div>}
+              {route && j.state === "active" && (
                 <>
                   <div className="navigation-banner" role="status">
                     <strong>{route.steps?.[0]?.instruction ?? "Continue toward your destination"}</strong>
-                    <span>{route.steps?.[0]?.distance ? `${Math.round(route.steps[0].distance)} m` : "Follow the blue route"} · ETA {route.durationSeconds ? `${Math.max(1, Math.round(route.durationSeconds / 60))} min` : "updating"}</span>
+                    <span>{route.steps?.[0]?.distance ? `${Math.round(route.steps[0].distance)} m` : "Follow the orange route"} · ETA {route.durationSeconds ? `${Math.max(1, Math.round(route.durationSeconds / 60))} min` : "updating"}</span>
                   </div>
+                  <div className="compass" aria-label="Walking direction"><Compass style={{transform:`rotate(${heading ?? 0}deg)`}} /> {heading === null ? "Move to calibrate direction" : `${Math.round(heading)}° heading`}</div>
+                  {j.speedFlag && <p className="warning">High speed detected. Please walk; vehicular-speed movement does not count toward the coupon.</p>}
                   <p>
-                    {route.source} · {(route.distance / 1000).toFixed(2)} km
+                    {route.reason} {route.source} · {(route.distance / 1000).toFixed(2)} km
                     planned · {j.targetKm} km target{" "}
                     {route.meetsTarget ? "" : "Target route unavailable"}
                   </p>
-                  <Suspense fallback={<p>Loading map...</p>}>
-                    <Atlas items={[v]} line={route.line} position={position} />
-                  </Suspense>
+
                 </>
               )}
+              {routeError ? <p role="alert">{routeError} <button onClick={()=>retryRoute(n=>n+1)}>Retry route</button></p> : !route && <p>Finding a walking route…</p>}
+              <Suspense fallback={<p>Loading map…</p>}>
+                <Atlas items={[v]} line={route?.line} position={j.state === "reserved" ? origin : position}/>
+              </Suspense>
+              {j.state === "reserved" && <>
+                {route && <p role="status">
+                  {route.unavailable ? "Walking route unavailable. Straight-line estimate" : "Planned walk"} · {(route.distance/1000).toFixed(2)} km
+                  {route.durationSeconds ? " · " + Math.ceil(route.durationSeconds/60) + " min" : ""} · {j.targetKm} km target
+                  {!route.meetsTarget && " · Target route unavailable"}
+                </p>}
+                <div className="actions">
+                  <button disabled={a.busy} onClick={()=>a.run(async()=>{
+                    const point=await locate();
+                    setRoute(undefined);
+                    setOrigin(point);
+                  })}>Preview from my location</button>
+                  <button className="warm" disabled={a.busy} onClick={()=>a.run(start)}>Start journey</button>
+                </div>
+              </>}
               {j.order && (
                 <section className="slab">
                   <h3>Preorder · {j.order.status === "Preparing" ? "Cooking started" : j.order.status === "Ready" ? "Cooking finished" : j.order.status}</h3>
                   <ul>{j.order.items.map((item: any) => <li key={item.id}>{item.name} × {item.quantity} · ₹{(item.price * item.quantity).toFixed(2)}</li>)}</ul>
                 </section>
               )}
-              {!j.order && v && (
+              {v && (
                 <section className="menuList">
-                  <h3>Preorder while walking</h3>
+                  <h3>{j.order ? "Add more items" : "Preorder while walking"}</h3>
                   <p>Choose dishes now and the restaurant will see your route and ETA.</p>
                   {menuForVenue(v).map((item) => {
                     const quantity = orderQuantities[item.id] ?? 0;
@@ -292,11 +300,7 @@ export function Journey() {
                   Share location with restaurant
                 </label>
               )}
-              <p>
-                Reservation expires at{" "}
-                {new Date(j.expires).toLocaleTimeString()}. Counter pickup is
-                available throughout.
-              </p>
+              <p>Complete your journey by {new Date(j.expires).toLocaleTimeString()}. Once started, the journey cannot be paused.</p>
               {j.mode === "walk" && (
                 <>
                   <p>
@@ -305,27 +309,12 @@ export function Journey() {
                     completion or cancellation. Keep this tab visible to record.
                   </p>
                   <div className="actions">
-                    <button
-                      disabled={a.busy}
-                      onClick={() =>
-                        a.run(
-                          tracking
-                            ? async () => {
-                                stop();
-                                d.set(await api(path + "/pause", {}));
-                              }
-                            : start,
-                        )
-                      }
-                    >
-                      {tracking ? "Pause GPS" : "Start GPS with consent"}
-                    </button>
-                    {demo && (
+                    {j.state === "active" && demo && (
                       <button
                         disabled={a.busy}
                         onClick={() =>
                           a.run(async () => {
-                            stop();
+
                             d.set(await api(path + "/simulate", {}));
                             setMessage("Simulated arrival at " + v.name + ".");
                           })
@@ -334,13 +323,13 @@ export function Journey() {
                         Simulate demo walk
                       </button>
                     )}
-                    <button
+                    {j.state === "active" && <button
                       disabled={a.busy}
                       className="warm"
-                      onClick={() => a.run(() => complete(false))}
+                      onClick={() => a.run(complete)}
                     >
                       Confirm arrival
-                    </button>
+                    </button>}
                   </div>
                 </>
               )}
@@ -348,16 +337,9 @@ export function Journey() {
               <div className="actions">
                 <button
                   disabled={a.busy}
-                  className={j.mode === "counter" ? "warm" : ""}
-                  onClick={() => a.run(() => complete(true))}
-                >
-                  Use counter pickup
-                </button>
-                <button
-                  disabled={a.busy}
                   onClick={() =>
                     a.run(async () => {
-                      stop();
+
                       await api(path + "/cancel", {});
                       nav("/wallet");
                     })
@@ -379,6 +361,55 @@ export function Journey() {
       )}
     </>
   );
+}
+function WalkFeedback({journey}: {journey:any}) {
+  const [ratings,setRatings]=useState<Record<string,number>>({})
+  const [section,choose]=useState("")
+  const [potholes,setPotholes]=useState(false)
+  const [done,finish]=useState("")
+  const action=useAction()
+  const sections:number[]=journey.sections??[]
+  function send(danger:boolean){
+    action.run(async()=>{
+      await api("/journeys/"+journey.id+"/feedback",{
+        ...ratings,potholes,danger,section:section===""?undefined:Number(section)
+      })
+      finish("Thanks for sharing your walk.")
+    })
+  }
+  if(done||journey.reviewed)return <p role="status">{done||"Feedback received."}</p>
+  return <section className="slab">
+    <h3>How was your walk?</h3>
+    {sections.length ? <>
+      <p>Reports influence future walks in approximate 90 m areas. Nearby streets may share a score.</p>
+      <label>Where?
+        <select value={section} onChange={e=>choose(e.target.value)}>
+          <option value="">Whole walk</option>
+          {sections.map((m,i)=><option key={i} value={i}>Near {Math.round(m)} m from the start</option>)}
+        </select>
+      </label>
+    </> : <p>No precise GPS sections recorded. Your feedback will be saved without changing road scores.</p>}
+    <button disabled={action.busy} onClick={()=>send(true)}>Report dangerous road</button>
+    <p>Optional ratings · 1 poor to 5 excellent</p>
+    {Object.entries({surface:"Road quality",safety:"Safety",footpath:"Footpaths",lighting:"Lighting",traffic:"Traffic comfort"}).map(([key,label])=>
+      <label key={key}>{label}
+        <select value={ratings[key]??""} onChange={e=>{
+          const next={...ratings}
+          if(e.target.value)next[key]=Number(e.target.value)
+          else delete next[key]
+          setRatings(next)
+        }}>
+          <option value="">Skip</option>
+          {[1,2,3,4,5].map(n=><option key={n}>{n}</option>)}
+        </select>
+      </label>)}
+    <label><input type="checkbox" checked={potholes} onChange={e=>setPotholes(e.target.checked)}/> Potholes or obstructions</label>
+    <Notice message={action.error}/>
+    <div className="actions">
+      <button className="warm" disabled={action.busy||(!potholes&&!Object.keys(ratings).length)} onClick={()=>send(false)}>Send feedback</button>
+      <button disabled={action.busy} onClick={()=>finish("Feedback skipped.")}>Skip for now</button>
+    </div>
+  </section>
 }
 export function Reward() {
   const { id } = useParams(),
@@ -469,6 +500,7 @@ export function Reward() {
                     ? "Expired"
                     : j.state}
               </strong>
+              {j.state === "used" && <WalkFeedback journey={j}/>}
               {j.state === "used" && <div className="redemptionSuccess"><Sparkles /><h3>Healthy choice unlocked</h3><p>You walked there, supported a local restaurant, and earned this reward. That is a great choice.</p></div>}
             </>
           )}
