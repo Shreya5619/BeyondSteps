@@ -1,3 +1,8 @@
 import {defineConfig} from 'vite'
-export default defineConfig({root:'apps/web',build:{outDir:'../../dist/web',emptyOutDir:true},esbuild:{jsx:'automatic'}})
-
+import {LocalStore} from './services/api/store'
+import {dispatch} from './services/api/http'
+export default defineConfig({root:'apps/web',build:{outDir:'../../dist/web',emptyOutDir:true},esbuild:{jsx:'automatic'},plugins:[{name:'local-demo-api',configureServer(server){
+ const db=new LocalStore('.local/demo.json')
+ server.middlewares.use('/api',async(req,res)=>{const url=new URL(req.url??'/', 'http://localhost');let body='';for await(const part of req){body+=part;if(body.length>16000){res.statusCode=413;res.end();return}}
+ const r=await dispatch(db,{path:url.pathname,method:req.method??'GET',headers:req.headers as Record<string,string>,body,query:Object.fromEntries(url.searchParams)});res.writeHead(r.statusCode,{'content-type':'application/json','cache-control':'no-store'});res.end(r.body)})
+}}]})

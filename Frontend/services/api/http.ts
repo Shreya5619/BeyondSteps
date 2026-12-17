@@ -1,0 +1,45 @@
+import {z} from 'zod'
+import {randomUUID} from 'node:crypto'
+import {Engine,Problem,customerView,fail,fixSchema,write} from './engine'
+import {member,publish,redeem,dashboard,venueId} from './merchant'
+import {conditions,route} from './providers'
+import {venues} from '../../packages/contracts/catalog'
+import {CloudStore,type Store} from './store'
+export type RequestInfo={path:string,method:string,headers:Record<string,string|undefined>,body?:string,actor?:string,query?:Record<string,string|undefined>}
+export async function dispatch(db:Store,req:RequestInfo){const requestId=randomUUID()
+ try{const [,scope,...parts]=req.path.split('/');const path='/'+parts.join('/'),demo=scope==='demo'
+ if(!demo&&scope!=='live')fail(404,'NOT_FOUND','Unknown API.')
+ const room=req.headers['x-demo-room'];if(demo&&!z.string().uuid().safeParse(room).success)fail(400,'ROOM_REQUIRED','Open a demo workspace first.')
+ const actor=demo?(req.headers['x-demo-role']==='merchant'?'counter':'guest'):req.actor
+ if(!actor)fail(401,'SIGN_IN','Sign in to continue.')
+ const e=new Engine(db,demo?'demo:'+room:'live',actor),method=req.method
+ if((req.body?.length??0)>16000)fail(413,'TOO_LARGE','Request too large.')
+ let input:any={};if(req.body){try{input=JSON.parse(req.body)}catch{fail(400,'BAD_JSON','Invalid JSON.')}if(!input||typeof input!=='object'||Array.isArray(input))fail(422,'BAD_INPUT','Expected a JSON object.')}
+ const q=req.query??{},pieces=path.split('/'),id=pieces[2],action=pieces[3];let result:unknown
+ if(path==='/venues'&&method==='GET')result=venues.filter(v=>!q.area||v.area===q.area)
+ else if(path==='/offers'&&method==='GET')result=(await e.offers()).filter(o=>o.status==='active'&&o.end>e.now()&&o.start<=e.now()&&o.remaining>0)
+ else if(path==='/conditions'&&method==='GET')result=await conditions(e,q.area??'Indiranagar')
+ else if(path==='/routes/preview'&&method==='POST')result=await route(e,venueId.parse(input.venue),fixSchema.pick({lat:true,lon:true}).parse(input.from))
+ else if(path==='/journeys'&&method==='POST')result={id:await e.reserve(z.string().max(80).parse(input.offer),z.enum(['walk','counter']).parse(input.mode),z.string().uuid().parse(req.headers['idempotency-key']))}
+ else if(pieces[1]==='journeys'&&id){await e.owned(id);await e.expire(id)
+ if(method==='GET'&&!action)result=customerView((await e.owned(id)).data)
+ else if(method==='POST'&&action==='cancel'){await e.release(id,'cancelled');result={ok:true}}
+ else if(method==='POST'&&action==='token')result=await e.token(id)
+ else if(method==='POST'&&action)result=customerView(await e.change(id,action,action==='samples'?input.samples:input.mode))
+ else fail(404,'NOT_FOUND','Unknown journey action.')}
+ else if(path==='/wallet'&&method==='GET')result=(await e.wallet()).map(customerView)
+ else if(pieces[1]==='merchant'){const venue=venueId.parse(input.venue??q.venue);await member(e,venue)
+ if(path==='/merchant/dashboard'&&method==='GET')result=await dashboard(e,venue)
+ else if(path==='/merchant/offers'&&method==='POST')result=await publish(e,input)
+ else if(path==='/merchant/settings'){const pk=e.key('settings'),row=await db.get(pk,venue);if(method==='GET')result=row?.data??{hours:'08:00–20:00',access:venues.find(v=>v.id===venue)?.stepFree?'Step-free entrance':'Entrance has a step'}
+ else if(method==='POST'){const data=z.object({hours:z.string().trim().min(2).max(100),access:z.string().trim().min(2).max(160)}).parse(input);if(!await db.commit([write(pk,venue,row,data)]))fail(409,'BUSY','Settings changed. Reload and retry.');result=data}else fail(405,'METHOD','Unknown method.')}
+ else if(method==='POST'&&['preview','confirm'].includes(action))result=await redeem(e,venue,z.string().parse(input.token),action==='confirm')
+ else fail(404,'NOT_FOUND','Unknown merchant action.')}
+ else if(pieces[1]==='venue'&&method==='GET'){const v=venues.find(v=>v.id===id);if(!v)fail(404,'NOT_FOUND','Unknown venue.');result={...v,...(await db.get(e.key('settings'),id))?.data}}
+ else fail(404,'NOT_FOUND','Unknown endpoint.')
+ return {statusCode:200,body:JSON.stringify(result)}
+ }catch(err){const problem=err instanceof Problem?err:err instanceof z.ZodError?new Problem(422,'INVALID_INPUT',err.issues[0].message):new Problem(500,'INTERNAL','The service could not complete this request.')
+ return {statusCode:problem.status,body:JSON.stringify({message:problem.message,code:problem.code,requestId})}}}
+export async function handler(event:any){const db=new CloudStore(process.env.TABLE!)
+ if(event.source==='aws.events'){for(const r of await db.list('due'))if(r.data.expires<=Date.now())await new Engine(db,r.data.space,'worker').expire(r.data.id);return}
+ const res=await dispatch(db,{path:event.rawPath,method:event.requestContext.http.method,actor:event.requestContext.authorizer?.jwt?.claims?.sub,headers:event.headers??{},body:event.body,query:event.queryStringParameters});return {...res,headers:{'content-type':'application/json','cache-control':'no-store'}}}
