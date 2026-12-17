@@ -1,0 +1,20 @@
+import {test,expect} from '@playwright/test'
+test('visitor and independent merchant redeem once',async({page,browser,baseURL})=>{
+ await page.goto('/');await expect(page.getByRole('heading',{name:'Winter specials'})).toBeVisible()
+ await page.getByRole('link',{name:'Explore winter rewards'}).click()
+ await page.getByRole('link',{name:/Coffee.*Ember & Oak/i}).click()
+ await page.getByRole('button',{name:'Reserve offer'}).click()
+ await page.getByRole('button',{name:'Simulate demo walk'}).click();await expect(page.getByText('Simulated arrival at Ember & Oak.')).toBeVisible()
+ await page.getByRole('button',{name:'Confirm arrival'}).click();await page.getByRole('button',{name:'Show redemption code'}).click()
+ const token=await page.locator('code').innerText(),room=await page.evaluate(()=>sessionStorage.getItem('room'))
+ const other=await browser.newContext({baseURL});try{const counter=await other.newPage();await counter.goto('/merchant/redeem#room='+room)
+ await counter.getByLabel('Coupon code').fill(token);await counter.getByRole('button',{name:'Preview coupon'}).click()
+ await counter.getByRole('button',{name:'Confirm redemption'}).click();await expect(counter.getByText('Coupon redeemed successfully.')).toBeVisible()
+ await counter.getByRole('button',{name:'Preview coupon'}).click();await expect(counter.getByRole('alert')).toContainText('already been redeemed')
+ await counter.getByRole('link',{name:'Overview'}).click();await expect(counter.getByText('1 redeemed / 1 reserved')).toBeVisible()
+ await page.reload();await expect(page.getByText('Redeemed',{exact:true})).toBeVisible()}finally{await other.close()}
+})
+test('mobile counter pickup, filtering, reload and cancellation',async({page})=>{await page.setViewportSize({width:360,height:800});await page.goto('/');expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);await page.goto('/explore');await page.getByLabel('Search cafés').fill('Morning Crumb');await expect(page.locator('.card')).toHaveCount(1)
+ await page.locator('.cardBody').click();await page.getByLabel('Participation').selectOption('counter');await page.getByRole('button',{name:'Reserve offer'}).click();await page.reload();await page.getByRole('button',{name:'Cancel reservation'}).click();await expect(page.getByText(/cancelled ·/)).toBeVisible()
+ await page.goto('/venue/crumb');await page.getByLabel('Participation').selectOption('counter');await page.getByRole('button',{name:'Reserve offer'}).click();await page.getByRole('button',{name:'Use counter pickup'}).click();await expect(page.getByRole('button',{name:'Show redemption code'})).toBeVisible()
+})

@@ -1,9 +1,20 @@
-import React from 'react'
+import React,{useEffect,useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {BrowserRouter,Routes,Route,Link,useParams} from 'react-router-dom'
-import {venues} from '../../../packages/contracts/catalog'
-function Discovery(){return <main><h1>Cold days. Warm destinations.</h1>{venues.map(v=><article key={v.id}><Link to={'/venue/'+v.id}>{v.name}</Link> · {v.special}</article>)}</main>}
-function Detail(){const id=useParamsSafe();const v=venues.find(v=>v.id===id);return <main><Link to="/">Discover</Link><h1>{v?.name??'Unknown café'}</h1>{v?.special}</main>}
-function useParamsSafe(){return useParams().id}
-createRoot(document.getElementById('root')!).render(<BrowserRouter><Routes><Route path="/venue/:id" element={<Detail/>}/><Route path="*" element={<Discovery/>}/></Routes></BrowserRouter>)
+import {BrowserRouter,Routes,Route,Link,NavLink,useLocation} from 'react-router-dom'
+import {Compass,MapPin,Wallet as WalletIcon,UserRound,Store,Snowflake,Sun,Moon,Radio,House} from 'lucide-react'
+import '@fontsource-variable/plus-jakarta-sans/index.css'
+import '@fontsource-variable/inter/index.css'
+import {Home,Explore,Detail,Notice} from './discover'
+import {Wallet,Reward,Journey,Profile} from './journey'
+import {Merchant} from './merchant'
+import {auth,demo} from './client'
+import './style.css'
+function Callback(){const [error,set]=useState('');useEffect(()=>{auth?.signinRedirectCallback().then(()=>{sessionStorage.setItem('mode','live');location.replace('/')}).catch(e=>set(e.message))},[]);return <><h1>Completing sign-in</h1><Notice message={error}/></>}
+function Demo(){return <section className="slab"><h1>BeyondSteps demo</h1><p>Explore fictional cafés, simulate a walk and redeem your coupon with the demo merchant. Both roles share one private demo workspace.</p><button className="warm" onClick={()=>{sessionStorage.setItem('mode','demo');location.assign('/explore')}}>Enter demo guide</button></section>}
+function Shell(){const [light,setLight]=useState(localStorage.getItem('theme')==='light'),[online,setOnline]=useState(navigator.onLine),{pathname}=useLocation()
+ useEffect(()=>{document.documentElement.dataset.theme=light?'light':'dark';localStorage.setItem('theme',light?'light':'dark')},[light])
+ useEffect(()=>{window.scrollTo(0,0)},[pathname]);useEffect(()=>{const change=()=>setOnline(navigator.onLine);window.addEventListener('online',change);window.addEventListener('offline',change);return()=>{window.removeEventListener('online',change);window.removeEventListener('offline',change)}},[])
+ return <><a className="skip" href="#content">Skip to content</a><header><div className="bar"><Link to="/" className="brand"><span><Snowflake/></span>BeyondSteps</Link><nav aria-label="Main navigation">{[['/','Home',House],['/explore','Explore',Compass],['/wallet','Wallet',WalletIcon],['/merchant','Merchant',Store]].map(([p,n,I])=>{const Icon=I as typeof Compass;return <NavLink end={p==='/'} key={String(p)} to={String(p)}><Icon/>{String(n)}</NavLink>})}</nav><div className="tools"><Link className="demoTag" to="/demo"><i/>{demo?'Demo mode':'Demo guide'}</Link><button className="icon" aria-label="Toggle light mode" onClick={()=>setLight(!light)}>{light?<Moon/>:<Sun/>}</button><Link className="icon" aria-label="Profile" to="/profile"><UserRound/></Link></div></div></header><main id="content" className="wrap" key={pathname}><div className="context"><span><MapPin/> Bengaluru, India</span><span><Radio/>{demo?'FICTIONAL VENUES · DEMO':'COLLEGE PROJECT · SAMPLE VENUES'}</span></div>{!online&&<Notice message="You are offline. Reconnect to update journeys and redeem coupons."/>}<Routes><Route path="/" element={<Home/>}/><Route path="/explore" element={<Explore/>}/><Route path="/venue/:id" element={<Detail/>}/><Route path="/journey/:id" element={<Journey/>}/><Route path="/reward/:id" element={<Reward/>}/><Route path="/wallet" element={<Wallet/>}/><Route path="/profile" element={<Profile/>}/><Route path="/callback" element={<Callback/>}/><Route path="/merchant/*" element={<Merchant/>}/><Route path="/demo" element={<Demo/>}/><Route path="*" element={<><h1>Page not found</h1><Link to="/">Return home</Link></>}/></Routes></main><footer><Snowflake/> BeyondSteps</footer></>}
+createRoot(document.getElementById('root')!).render(<BrowserRouter><Shell/></BrowserRouter>)
+if(import.meta.env.PROD&&'serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{})
 
