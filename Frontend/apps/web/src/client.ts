@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useState} from 'react'
 import {UserManager,WebStorageStateStore} from 'oidc-client-ts'
-declare global {interface Window {FROST?:{api:string,issuer:string,client:string,domain:string}}}
+declare global {interface Window {FROST?:{api:string,issuer:string,client:string,domain:string,mapKey?:string,mapRegion?:string}}}
 const config=window.FROST
 export const auth=config?new UserManager({authority:config.issuer,client_id:config.client,redirect_uri:location.origin+'/callback',post_logout_redirect_uri:location.origin+'/',response_type:'code',scope:'openid email',userStore:new WebStorageStateStore({store:sessionStorage}),metadata:{issuer:config.issuer,authorization_endpoint:config.domain+'/oauth2/authorize',token_endpoint:config.domain+'/oauth2/token',userinfo_endpoint:config.domain+'/oauth2/userInfo',jwks_uri:config.issuer+'/.well-known/jwks.json'}}):undefined
 const shared=new URLSearchParams(location.hash.slice(1)).get('room')

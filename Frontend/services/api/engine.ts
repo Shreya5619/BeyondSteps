@@ -57,12 +57,14 @@ export class Engine{
     else if(action==='samples'){
      if(j.state!=='active'||j.mode!=='walk')fail(409,'START_REQUIRED','Start location recording first.')
      const dest=await this.venue(j.venue);if(!dest)fail(404,'VENUE_NOT_FOUND','This journey belongs to an unavailable restaurant.')
-     for(const f of z.array(fixSchema).min(1).max(24).parse(input)){
+     const samples=z.array(fixSchema).min(1).max(24).parse(input);console.log('[GPS] batch received',JSON.stringify({journey:j.id,count:samples.length}));
+     for(const f of samples){
       if(f.time<now-120000||f.time>now+5000||f.accuracy>65)continue
       const remaining=metres(f,dest)
       if(j.distanceLeft!==undefined&&remaining>j.distanceLeft+250)continue
       if(j.last){const dt=(f.time-j.last.time)/1000,d=metres(f,j.last);if(dt<=0||d>dt*4+Math.max(f.accuracy,j.last.accuracy))continue;if(d>Math.max(5,f.accuracy/2))j.distance+=d}
       j.last=f;j.distanceLeft=remaining;j.routeVerified=true
+      console.log('[GPS] accepted sample',JSON.stringify({journey:j.id,lat:f.lat,lon:f.lon,accuracy:f.accuracy,distance:j.distance,distanceLeft:j.distanceLeft,routeVerified:j.routeVerified}))
      }
     }else if(action==='complete'){
      const counter=input==='counter'||j.mode==='counter'

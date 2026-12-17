@@ -81,6 +81,7 @@ export function Journey() {
     a = useAction(),
     nav = useNavigate(),
     watch = useRef<number>(),
+    lastReroute = useRef(0),
     sending = useRef(false),
     [tracking, setTracking] = useState(false),
     [tick, setTick] = useState(Date.now()),
@@ -157,37 +158,36 @@ export function Journey() {
     if (!navigator.geolocation)
       throw Error("GPS unavailable. Select counter pickup.");
     let first = true;
+    const sendFix = async (p: GeolocationPosition) => {
+      if (sending.current) return;
+      sending.current = true;
+      const fix = { lat: p.coords.latitude, lon: p.coords.longitude };
+      setPosition(fix);
+      if (first) {
+        setOrigin(fix);
+        first = false;
+      }
+      try {
+        d.set(await api(path + "/samples", { samples: [{ lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy, time: p.timestamp }] }));
+        // Recalculate from the latest accepted position periodically so the
+        // displayed line, distance and next instruction follow the walker.
+        if (v && Date.now() - lastReroute.current > 15000) {
+          lastReroute.current = Date.now();
+          api("/routes/preview", { venue: v.id, targetKm: j.targetKm, from: fix })
+            .then(setRoute)
+            .catch(() => undefined);
+        }
+        setMessage("Location reading received and verified.");
+      } catch (e) {
+        setMessage((e as Error).message);
+      } finally {
+        sending.current = false;
+      }
+    };
     setTracking(true);
+    navigator.geolocation.getCurrentPosition(sendFix, () => setMessage("Waiting for a precise GPS fix…"), { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
     watch.current = navigator.geolocation.watchPosition(
-      async (p) => {
-        if (sending.current) return;
-        sending.current = true;
-        const fix = { lat: p.coords.latitude, lon: p.coords.longitude };
-        setPosition(fix);
-        if (first) {
-          setOrigin(fix);
-          first = false;
-        }
-        try {
-          d.set(
-            await api(path + "/samples", {
-              samples: [
-                {
-                  lat: p.coords.latitude,
-                  lon: p.coords.longitude,
-                  accuracy: p.coords.accuracy,
-                  time: p.timestamp,
-                },
-              ],
-            }),
-          );
-          setMessage("Location reading received.");
-        } catch (e) {
-          setMessage((e as Error).message);
-        } finally {
-          sending.current = false;
-        }
-      },
+      sendFix,
       () => {
         stop();
         setMessage(
@@ -222,7 +222,8 @@ export function Journey() {
               <div className="metrics">
                 <div>
                   <small>ESTIMATED DISTANCE</small>
-                  <strong>{j.distance} m</strong>
+                  <strong>{route ? `${Math.round(route.distance)} m` : j.distance} m</strong>
+                  {route && <small className="metric-source">planned</small>}
                 </div>
                 <div>
                   <small>GPS ACCURACY</small>
@@ -243,6 +244,10 @@ export function Journey() {
               </div>
               {route && (
                 <>
+                  <div className="navigation-banner" role="status">
+                    <strong>{route.steps?.[0]?.instruction ?? "Continue toward your destination"}</strong>
+                    <span>{route.steps?.[0]?.distance ? `${Math.round(route.steps[0].distance)} m` : "Follow the blue route"} · ETA {route.durationSeconds ? `${Math.max(1, Math.round(route.durationSeconds / 60))} min` : "updating"}</span>
+                  </div>
                   <p>
                     {route.source} · {(route.distance / 1000).toFixed(2)} km
                     planned · {j.targetKm} km target{" "}

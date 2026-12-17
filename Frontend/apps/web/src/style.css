@@ -540,6 +540,11 @@ form button {
   letter-spacing: 1px;
   color: var(--muted);
 }
+.metric-source {
+  font-size: 10px;
+  color: var(--ice);
+  margin-top: 2px;
+}
 .metrics strong {
   font-size: 28px;
 }
@@ -592,7 +597,11 @@ progress {
   border-radius: 16px;
   overflow: hidden;
   margin: 18px 0;
+  /* MapLibre needs an explicit position context */
+  position: relative;
 }
+.navigation-banner{display:flex;flex-direction:column;gap:.35rem;background:#087f78;color:#fff;border-radius:16px;padding:1rem 1.2rem;margin:1rem 0;font-size:1.05rem;box-shadow:0 6px 18px #1232}
+.navigation-banner strong{font-size:1.35rem}.navigation-banner span{opacity:.9}
 .pin {
   background: #16364c;
   color: white;
@@ -797,16 +806,21 @@ label input[type="radio"] {
 label:has(input[type="radio"]:disabled) {
   opacity: 0.55;
 }
-.leaflet-container {
+/* MapLibre GL reset — keep it below app chrome (z-index 5) */
+.maplibregl-map {
   z-index: 0;
+}
+.maplibregl-ctrl-attrib {
+  font-size: 10px;
 }
 .venue-pin {
   background: #08739a;
   border: 3px solid #fff;
   border-radius: 50%;
   box-shadow: 0 2px 8px #0008;
-  width: 22px !important;
-  height: 22px !important;
+  width: 22px;
+  height: 22px;
+  cursor: pointer;
 }
 .venue-pin span {
   display: block;
@@ -815,12 +829,6 @@ label:has(input[type="radio"]:disabled) {
   margin: 5px auto;
   background: #fff;
   border-radius: 50%;
-}
-.user-pin {
-  background: #cf542e;
-  border: 3px solid #fff;
-  border-radius: 50%;
-  box-shadow: 0 2px 8px #0008;
 }
 .quantity { display:flex; align-items:center; gap:10px; }
 .quantity button { min-width:38px; padding:5px 10px; }

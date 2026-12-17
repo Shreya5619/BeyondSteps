@@ -1,50 +1,276 @@
-import {useEffect,useRef} from 'react'
-import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
-import {useNavigate} from 'react-router-dom'
-import type {VenueRecord} from '../../../packages/contracts/catalog'
-export default function Atlas({items,line,position}:{items:readonly VenueRecord[],line?:number[][],position?:{lat:number,lon:number}}){
- const el=useRef<HTMLDivElement>(null),map=useRef<L.Map>(),marker=useRef<L.Marker>(),nav=useNavigate()
- useEffect(()=>{
-  if(!el.current)return
-  const m=L.map(el.current).setView([12.9717,77.6412],13);map.current=m
-  // The public OSM tile endpoint rejects some browser/demo origins with 403.
-  // Carto's public basemap is compatible with Leaflet and does not require a key.
-  const cartoKey=import.meta.env.VITE_CARTO_API_KEY as string|undefined
-  const cartoUrl='https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png'+(cartoKey?'?key='+encodeURIComponent(cartoKey):'')
-  const fallbackUrl='https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'
-  let tiles=L.tileLayer(cartoKey?cartoUrl:fallbackUrl,{
-   subdomains:'abcd',
-   maxZoom:20,
-   attribution:'&copy; OpenStreetMap contributors &copy; CARTO'
-  }).addTo(m)
-  let fallbackUsed=false
-  tiles.on('tileerror',()=>{
-   if(!fallbackUsed&&cartoKey){
-    fallbackUsed=true
-    tiles.remove()
-    tiles=L.tileLayer(fallbackUrl,{maxZoom:19,attribution:'&copy; Esri'}).addTo(m)
-    return
-   }
-   // Keep the map usable when a network policy blocks raster tiles entirely.
-   const pane=m.getPane('tilePane')
-   if(pane) pane.setAttribute('aria-label','Basemap unavailable; venue markers remain available')
-  })
-  const bounds=L.latLngBounds([])
-  for(const v of items){const p=L.latLng(v.lat,v.lon);bounds.extend(p);L.marker(p,{icon:L.divIcon({className:'venue-pin',html:'<span></span>',iconSize:[22,22],iconAnchor:[11,11]})}).bindTooltip(v.name).on('click',()=>nav('/venue/'+v.id)).addTo(m)}
-  if(line && line.length>=2){
-   const coordinates=line.map(p=>[p[1],p[0]] as [number,number])
-   const casing=L.polyline(coordinates,{color:'#ffffff',weight:10,opacity:.9,lineCap:'round',lineJoin:'round'}).addTo(m)
-   const path=L.polyline(coordinates,{color:'#08739a',weight:6,opacity:1,lineCap:'round',lineJoin:'round'}).addTo(m)
-   bounds.extend(path.getBounds());bounds.extend(casing.getBounds())
+import { useEffect, useRef } from "react";
+import maplibregl from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+import { useNavigate } from "react-router-dom";
+import type { VenueRecord } from "../../../packages/contracts/catalog";
+
+// ---------------------------------------------------------------------------
+// Config resolution
+// ---------------------------------------------------------------------------
+// Production: deploy.mjs writes window.FROST.mapKey and window.FROST.mapRegion
+// Local dev:  set VITE_MAP_API_KEY and VITE_MAP_REGION in .env
+// Fallback:   open-data MapLibre demo tiles (no key required)
+// FROST type is extended in client.ts to include mapKey and mapRegion.
+
+const mapKey =
+  (window.FROST?.mapKey ?? import.meta.env.VITE_MAP_API_KEY) as
+    | string
+    | undefined;
+const mapRegion =
+  (window.FROST?.mapRegion ??
+    import.meta.env.VITE_MAP_REGION ??
+    "ap-south-1") as string;
+
+function styleUrl(): string {
+  if (mapKey) {
+    // Monochrome is lighter than Standard and uses the same tile endpoint.
+    // Requires geo:GetMapTile + geo:GetMapStyleDescriptor on the API key.
+    return `https://maps.geo.${mapRegion}.amazonaws.com/v2/styles/Standard/descriptor?key=${encodeURIComponent(mapKey)}`;
   }
-  if(position)bounds.extend([position.lat,position.lon])
-  if(bounds.isValid())m.fitBounds(bounds,{padding:[28,28],maxZoom:15})
-  // Amplify can finish layout after Leaflet initializes. Recalculate the
-  // viewport once the container has its final dimensions.
-  requestAnimationFrame(()=>m.invalidateSize())
-  return ()=>{m.remove();map.current=undefined;marker.current=undefined}
- },[items.map(v=>v.id).join(','),JSON.stringify(line),nav])
- useEffect(()=>{if(!map.current||!position)return;const p=L.latLng(position.lat,position.lon);if(marker.current)marker.current.setLatLng(p);else marker.current=L.marker(p,{icon:L.divIcon({className:'user-pin',html:'',iconSize:[18,18],iconAnchor:[9,9]})}).bindTooltip('Your location').addTo(map.current);const bounds=L.latLngBounds([p]);items.forEach(v=>bounds.extend([v.lat,v.lon]));line?.forEach(point=>bounds.extend([point[1],point[0]]));if(bounds.isValid())map.current.fitBounds(bounds,{padding:[28,28],maxZoom:15})},[position,items.map(v=>v.id).join(','),JSON.stringify(line)])
- return <div className="atlas" aria-label="Neighbourhood map" ref={el}/>
+  // No key: OpenFreeMap liberty style — clean OSM basemap, no credentials needed
+  return "https://tiles.openfreemap.org/styles/liberty";
+}
+
+const ROUTE_SOURCE = "beyond-route";
+const POSITION_SOURCE = "beyond-position";
+const VENUES_SOURCE = "beyond-venues";
+
+// ---------------------------------------------------------------------------
+// Component
+// ---------------------------------------------------------------------------
+export default function Atlas({
+  items,
+  line,
+  position,
+}: {
+  items: readonly VenueRecord[];
+  line?: number[][];
+  position?: { lat: number; lon: number };
+}) {
+  const el = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<maplibregl.Map>();
+  const markersRef = useRef<maplibregl.Marker[]>([]);
+  const readyRef = useRef(false);
+  const nav = useNavigate();
+
+  // Serialise props for effect deps
+  const itemsKey = JSON.stringify(
+    items.map(({ id, lat, lon, name }) => [id, lat, lon, name]),
+  );
+  const lineKey = JSON.stringify(line ?? []);
+
+  // -------------------------------------------------------------------------
+  // Initialise map once
+  // -------------------------------------------------------------------------
+  useEffect(() => {
+    if (!el.current) return;
+
+    const m = new maplibregl.Map({
+      container: el.current,
+      style: styleUrl(),
+      center: [77.6412, 12.9717], // [lon, lat] – Indiranagar default
+      zoom: 13,
+      attributionControl: false,
+    });
+
+    m.addControl(
+      new maplibregl.AttributionControl({ compact: true }),
+      "bottom-right",
+    );
+
+    // If tile requests 403 (key lacks geo:GetMapTile permission), fall back
+    // to the keyless demo tiles so the map stays usable during development.
+    let fellBack = false;
+    m.on("error", (e: any) => {
+      if (
+        !fellBack &&
+        mapKey &&
+        typeof e?.error?.message === "string" &&
+        e.error.message.includes("403")
+      ) {
+        fellBack = true;
+        readyRef.current = false;          // sources will be re-added on next load
+        m.setStyle("https://tiles.openfreemap.org/styles/liberty");
+      }
+    });
+
+    mapRef.current = m;
+
+    m.on("load", () => {
+      // Route source + layer
+      m.addSource(ROUTE_SOURCE, {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      });
+      m.addLayer({
+        id: ROUTE_SOURCE + "-casing",
+        type: "line",
+        source: ROUTE_SOURCE,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#ffffff", "line-width": 10, "line-opacity": 0.9 },
+      });
+      m.addLayer({
+        id: ROUTE_SOURCE + "-fill",
+        type: "line",
+        source: ROUTE_SOURCE,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#e05a2a", "line-width": 7, "line-opacity": 1 },
+      });
+
+      // User position source + layer
+      m.addSource(POSITION_SOURCE, {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      });
+      m.addLayer({
+        id: POSITION_SOURCE + "-dot",
+        type: "circle",
+        source: POSITION_SOURCE,
+        paint: {
+          "circle-radius": 9,
+          "circle-color": "#cf542e",
+          "circle-stroke-width": 3,
+          "circle-stroke-color": "#ffffff",
+        },
+      });
+
+      readyRef.current = true;
+
+      // Flush any props that arrived before the style loaded
+      applyItems(m);
+      applyLine(m);
+      applyPosition(m);
+    });
+
+    return () => {
+      readyRef.current = false;
+      markersRef.current.forEach((mk) => mk.remove());
+      markersRef.current = [];
+      mapRef.current = undefined;
+      m.remove();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // -------------------------------------------------------------------------
+  // Helpers that push data into an already-loaded map
+  // -------------------------------------------------------------------------
+  function applyItems(m: maplibregl.Map) {
+    // Remove old markers
+    markersRef.current.forEach((mk) => mk.remove());
+    markersRef.current = [];
+
+    const bounds = new maplibregl.LngLatBounds();
+
+    for (const venue of items) {
+      bounds.extend([venue.lon, venue.lat]);
+
+      const dot = document.createElement("div");
+      dot.className = "venue-pin";
+      dot.innerHTML = "<span></span>";
+
+      const mk = new maplibregl.Marker({ element: dot })
+        .setLngLat([venue.lon, venue.lat])
+        .setPopup(
+          new maplibregl.Popup({ offset: 14, closeButton: false }).setText(
+            venue.name,
+          ),
+        )
+        .addTo(m);
+
+      dot.addEventListener("click", () => nav("/venue/" + venue.id));
+      markersRef.current.push(mk);
+    }
+
+    if (!bounds.isEmpty()) {
+      m.fitBounds(bounds, { padding: 48, maxZoom: 15, animate: false });
+    }
+  }
+
+  function applyLine(m: maplibregl.Map) {
+    const src = m.getSource(ROUTE_SOURCE) as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (!src) return;
+
+    if (!line || line.length < 2) {
+      src.setData({ type: "FeatureCollection", features: [] });
+      return;
+    }
+
+    // line is [lon, lat][] from the backend – GeoJSON wants [lon, lat] too
+    const geojson = {
+      type: "FeatureCollection" as const,
+      features: [
+        {
+          type: "Feature" as const,
+          properties: {},
+          geometry: { type: "LineString" as const, coordinates: line },
+        },
+      ],
+    };
+    src.setData(geojson);
+
+    // Extend bounds to include the route
+    const bounds = new maplibregl.LngLatBounds();
+    for (const pt of line) bounds.extend(pt as [number, number]);
+    for (const venue of items) bounds.extend([venue.lon, venue.lat]);
+    if (!bounds.isEmpty()) {
+      m.fitBounds(bounds, { padding: 48, maxZoom: 15, animate: false });
+    }
+  }
+
+  function applyPosition(m: maplibregl.Map) {
+    const src = m.getSource(POSITION_SOURCE) as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (!src) return;
+
+    if (!position) {
+      src.setData({ type: "FeatureCollection", features: [] });
+      return;
+    }
+
+    src.setData({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          properties: {},
+          geometry: {
+            type: "Point",
+            coordinates: [position.lon, position.lat],
+          },
+        },
+      ],
+    });
+    // Keep the walker in view as GPS updates arrive, like navigation mode.
+    m.easeTo({ center: [position.lon, position.lat], duration: 450 });
+  }
+
+  // -------------------------------------------------------------------------
+  // React to prop changes after initial load
+  // -------------------------------------------------------------------------
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!m || !readyRef.current) return;
+    applyItems(m);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itemsKey]);
+
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!m || !readyRef.current) return;
+    applyLine(m);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lineKey, itemsKey]);
+
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!m || !readyRef.current) return;
+    applyPosition(m);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [position]);
+
+  return <div className="atlas" aria-label="Neighbourhood map" ref={el} />;
 }
