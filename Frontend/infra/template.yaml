@@ -1,0 +1,335 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Transform": "AWS::Serverless-2016-10-31",
+  "Description": "beyondsteps college project: hosted field guide, customer authentication and transactional reward API.",
+  "Resources": {
+    "Hosting": {
+      "Type": "AWS::Amplify::App",
+      "Properties": {
+        "Name": "beyondsteps",
+        "Platform": "WEB",
+        "CustomRules": [
+          {
+            "Source": "</^[^.]+$/>",
+            "Target": "/index.html",
+            "Status": "200"
+          }
+        ],
+        "CustomHeaders": "customHeaders:\n  - pattern: '**/*'\n    headers:\n      - key: Referrer-Policy\n        value: no-referrer\n      - key: X-Content-Type-Options\n        value: nosniff\n      - key: Content-Security-Policy\n        value: \"default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self' https://*.amazonaws.com https://*.amazoncognito.com https://tile.openstreetmap.org; frame-ancestors 'none'; base-uri 'self'; object-src 'none'\"\n"
+      }
+    },
+    "Branch": {
+      "Type": "AWS::Amplify::Branch",
+      "Properties": {
+        "AppId": {
+          "Fn::GetAtt": [
+            "Hosting",
+            "AppId"
+          ]
+        },
+        "BranchName": "main",
+        "Stage": "PRODUCTION",
+        "EnableAutoBuild": false
+      }
+    },
+    "Pool": {
+      "Type": "AWS::Cognito::UserPool",
+      "Properties": {
+        "UsernameAttributes": [
+          "email"
+        ],
+        "AutoVerifiedAttributes": [
+          "email"
+        ],
+        "UsernameConfiguration": {
+          "CaseSensitive": false
+        },
+        "UserPoolName": "beyondsteps college visitors",
+        "Policies": {
+          "PasswordPolicy": {
+            "MinimumLength": 10,
+            "RequireLowercase": true,
+            "RequireNumbers": true,
+            "RequireUppercase": true,
+            "RequireSymbols": false
+          }
+        }
+      }
+    },
+    "Domain": {
+      "Type": "AWS::Cognito::UserPoolDomain",
+      "Properties": {
+        "Domain": {
+          "Fn::Sub": "beyondsteps-${AWS::AccountId}-${AWS::Region}"
+        },
+        "UserPoolId": {
+          "Ref": "Pool"
+        }
+      }
+    },
+    "Client": {
+      "Type": "AWS::Cognito::UserPoolClient",
+      "Properties": {
+        "ClientName": "beyondsteps browser",
+        "UserPoolId": {
+          "Ref": "Pool"
+        },
+        "GenerateSecret": false,
+        "SupportedIdentityProviders": [
+          "COGNITO"
+        ],
+        "AllowedOAuthFlowsUserPoolClient": true,
+        "AllowedOAuthFlows": [
+          "code"
+        ],
+        "AllowedOAuthScopes": [
+          "openid",
+          "email"
+        ],
+        "CallbackURLs": [
+          {
+            "Fn::Sub": "https://main.${Hosting.DefaultDomain}/callback"
+          }
+        ],
+        "LogoutURLs": [
+          {
+            "Fn::Sub": "https://main.${Hosting.DefaultDomain}/"
+          }
+        ],
+        "PreventUserExistenceErrors": "ENABLED"
+      }
+    },
+    "Data": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "pk",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "sk",
+            "AttributeType": "S"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "pk",
+            "KeyType": "HASH"
+          },
+          {
+            "AttributeName": "sk",
+            "KeyType": "RANGE"
+          }
+        ],
+        "TimeToLiveSpecification": {
+          "AttributeName": "ttl",
+          "Enabled": true
+        }
+      }
+    },
+    "Http": {
+      "Type": "AWS::Serverless::HttpApi",
+      "Properties": {
+        "StageName": "$default",
+        "DefaultRouteSettings": {
+          "ThrottlingBurstLimit": 40,
+          "ThrottlingRateLimit": 20
+        },
+        "CorsConfiguration": {
+          "AllowOrigins": [
+            {
+              "Fn::Sub": "https://main.${Hosting.DefaultDomain}"
+            }
+          ],
+          "AllowMethods": [
+            "POST",
+            "GET",
+            "OPTIONS"
+          ],
+          "AllowHeaders": [
+            "content-type",
+            "authorization",
+            "idempotency-key",
+            "x-demo-role",
+            "x-demo-room"
+          ]
+        },
+        "Auth": {
+          "Authorizers": {
+            "Login": {
+              "JwtConfiguration": {
+                "issuer": {
+                  "Fn::Sub": "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${Pool}"
+                },
+                "audience": [
+                  {
+                    "Ref": "Client"
+                  }
+                ]
+              },
+              "IdentitySource": "$request.header.Authorization"
+            }
+          }
+        }
+      }
+    },
+    "Service": {
+      "Type": "AWS::Serverless::Function",
+      "Properties": {
+        "CodeUri": "../.artifacts/lambda/",
+        "Handler": "index.handler",
+        "Runtime": "nodejs22.x",
+        "Timeout": 25,
+        "MemorySize": 384,
+        "Environment": {
+          "Variables": {
+            "TABLE": {
+              "Ref": "Data"
+            }
+          }
+        },
+        "Policies": [
+          {
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "dynamodb:GetItem",
+                  "dynamodb:Query",
+                  "dynamodb:PutItem",
+                  "dynamodb:DeleteItem",
+                  "dynamodb:ConditionCheckItem"
+                ],
+                "Resource": {
+                  "Fn::GetAtt": [
+                    "Data",
+                    "Arn"
+                  ]
+                }
+              },
+              {
+                "Effect": "Allow",
+                "Action": "geo-routes:CalculateRoutes",
+                "Resource": {
+                  "Fn::Sub": "arn:${AWS::Partition}:geo-routes:${AWS::Region}::provider/default"
+                }
+              }
+            ]
+          }
+        ],
+        "Events": {
+          "Live": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": {
+                "Ref": "Http"
+              },
+              "Path": "/live/{proxy+}",
+              "Method": "ANY",
+              "Auth": {
+                "Authorizer": "Login",
+                "AuthorizationScopes": [
+                  "openid"
+                ]
+              }
+            }
+          },
+          "Demo": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": {
+                "Ref": "Http"
+              },
+              "Path": "/demo/{proxy+}",
+              "Method": "ANY"
+            }
+          },
+          "Expiry": {
+            "Type": "Schedule",
+            "Properties": {
+              "Schedule": "rate(5 minutes)"
+            }
+          }
+        }
+      }
+    },
+    "Logs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/${Service}"
+        },
+        "RetentionInDays": 7
+      }
+    },
+    "Errors": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmDescription": "beyondsteps Lambda invocation failures",
+        "MetricName": "Errors",
+        "Namespace": "AWS/Lambda",
+        "Dimensions": [
+          {
+            "Name": "FunctionName",
+            "Value": {
+              "Ref": "Service"
+            }
+          }
+        ],
+        "Statistic": "Sum",
+        "Period": 300,
+        "Threshold": 0,
+        "EvaluationPeriods": 1,
+        "ComparisonOperator": "GreaterThanThreshold",
+        "TreatMissingData": "notBreaching"
+      }
+    }
+  },
+  "Outputs": {
+    "SiteUrl": {
+      "Value": {
+        "Fn::Sub": "https://main.${Hosting.DefaultDomain}"
+      }
+    },
+    "ApiUrl": {
+      "Value": {
+        "Fn::Sub": "https://${Http}.execute-api.${AWS::Region}.${AWS::URLSuffix}"
+      }
+    },
+    "Issuer": {
+      "Value": {
+        "Fn::Sub": "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${Pool}"
+      }
+    },
+    "ClientId": {
+      "Value": {
+        "Ref": "Client"
+      }
+    },
+    "PoolId": {
+      "Value": {
+        "Ref": "Pool"
+      }
+    },
+    "LoginDomain": {
+      "Value": {
+        "Fn::Sub": "https://${Domain}.auth.${AWS::Region}.amazoncognito.com"
+      }
+    },
+    "AppId": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Hosting",
+          "AppId"
+        ]
+      }
+    },
+    "TableName": {
+      "Value": {
+        "Ref": "Data"
+      }
+    }
+  }
+}
