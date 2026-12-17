@@ -10,7 +10,7 @@ export async function publish(e:Engine,input:unknown){const v=campaign.parse(inp
  return e.atomic<Offer>(async()=>{const existing=v.id?await e.offer(id):undefined;if(existing&&existing.data.venue!==v.venue)fail(403,'WRONG_VENUE','Campaign belongs to another venue.')
  const allocated=existing?existing.data.capacity-existing.data.remaining:0
  if(v.capacity<allocated)fail(409,'CAPACITY','Capacity is below the number already allocated.')
- const data={...v,id,remaining:v.capacity-allocated};return [data,[write(e.key('offers'),id,existing?.row,data)]]})
+ const data={...v,id,remaining:v.capacity-allocated,targetKm:existing?.data.targetKm??1,discountPercent:existing?.data.discountPercent??0};return [data,[write(e.key('offers'),id,existing?.row,data)]]})
 }
 export async function redeem(e:Engine,venue:string,token:string,confirm:boolean){
  await member(e,venue);const h=hash(z.string().regex(/^[A-F0-9]{24}$/,'Enter the complete coupon code.').parse(token.trim().toUpperCase()))

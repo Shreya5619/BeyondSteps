@@ -7,12 +7,13 @@ export const venues = [
   {id:'kettle',name:'Little Kettle',area:'Koramangala',food:'Kitchen',special:'Ginger lentil bowl',deal:'20% off',address:'22, sample 6th Cross',lat:12.937,lon:77.62,stepFree:true,art:'soup',allergens:'Ask staff about preparation'}
 ] as const
 export type Venue = typeof venues[number]
-export type Offer = {id:string,venue:string,title:string,deal:string,terms:string,capacity:number,remaining:number,start:number,end:number,status:'active'|'paused'|'draft'}
-export function initialOffer(v:Venue):Offer {return {id:v.id,venue:v.id,title:v.special,deal:v.deal,terms:'One seasonal item per coupon, in person during café hours. Subject to availability.',capacity:40,remaining:40,start:0,end:Date.UTC(2030,0,1),status:'active'}}
+export type Offer = {id:string,venue:string,title:string,deal:string,terms:string,capacity:number,remaining:number,start:number,end:number,status:'active'|'paused'|'draft',targetKm:number,discountPercent:number}
+export const couponTiers = [{targetKm:1,discountPercent:5},{targetKm:2,discountPercent:7},{targetKm:4,discountPercent:10}] as const
+export function initialOffers(v:Venue):Offer[] {return couponTiers.map(tier => ({id:`${v.id}-${tier.targetKm}km`,venue:v.id,title:v.special,deal:`${tier.discountPercent}% off`,terms:`Walk at least ${tier.targetKm} km to unlock this seasonal reward. Counter pickup remains available as an accessible alternative.`,capacity:40,remaining:40,start:0,end:Date.UTC(2030,0,1),status:'active',targetKm:tier.targetKm,discountPercent:tier.discountPercent}))}
+export function initialOffer(v:Venue):Offer {return initialOffers(v)[0]}
 export type Fix={lat:number,lon:number,accuracy:number,time:number}
 export function metres(a:{lat:number,lon:number},b:{lat:number,lon:number}){
  const rad=Math.PI/180
  const d=Math.sin((a.lat-b.lat)*rad/2)**2+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin((a.lon-b.lon)*rad/2)**2
  return Math.round(12742000*Math.asin(Math.sqrt(Math.min(1,d))))
 }
-

@@ -1,33 +1,7 @@
-import {DynamoDBClient} from '@aws-sdk/client-dynamodb'
-import {DynamoDBDocumentClient,GetCommand,QueryCommand,TransactWriteCommand} from '@aws-sdk/lib-dynamodb'
-import {mkdirSync,readFileSync,writeFileSync,renameSync,existsSync} from 'node:fs'
-import {dirname} from 'node:path'
-export type Row<T=any>={pk:string,sk:string,version:number,data:T}
-export type Change={pk:string,sk:string,before:number,data?:any}
-export interface Store {get(pk:string,sk:string):Promise<Row|undefined>; list(pk:string):Promise<Row[]>; commit(changes:Change[]):Promise<boolean>}
-const key=(p:string,s:string)=>JSON.stringify([p,s])
-export class LocalStore implements Store{
- private rows=new Map<string,Row>()
- constructor(private file?:string){if(file&&existsSync(file))this.rows=new Map(JSON.parse(readFileSync(file,'utf8')))}
- async get(p:string,s:string){return structuredClone(this.rows.get(key(p,s)))}
- async list(p:string){return structuredClone([...this.rows.values()].filter(r=>r.pk===p))}
- async commit(changes:Change[]){
-  if(changes.some(c=>(this.rows.get(key(c.pk,c.sk))?.version??0)!==c.before))return false
-  const next=new Map(this.rows)
-  for(const c of changes){if(c.data===undefined)next.delete(key(c.pk,c.sk));else next.set(key(c.pk,c.sk),{pk:c.pk,sk:c.sk,version:c.before+1,data:structuredClone(c.data)})}
-  if(this.file){mkdirSync(dirname(this.file),{recursive:true});writeFileSync(this.file+'.tmp',JSON.stringify([...next]));renameSync(this.file+'.tmp',this.file)}
-  this.rows=next;return true
- }
-}
-export class CloudStore implements Store{
- private db=DynamoDBDocumentClient.from(new DynamoDBClient({}),{marshallOptions:{removeUndefinedValues:true}})
- constructor(private TableName:string){}
- async get(pk:string,sk:string){return (await this.db.send(new GetCommand({TableName:this.TableName,Key:{pk,sk},ConsistentRead:true}))).Item as Row|undefined}
- async list(pk:string){const rows:Row[]=[];let cursor:Record<string,any>|undefined
- do{const page=await this.db.send(new QueryCommand({TableName:this.TableName,KeyConditionExpression:'pk = :p',ExpressionAttributeValues:{':p':pk},ExclusiveStartKey:cursor,ConsistentRead:true})); rows.push(...(page.Items as Row[]));cursor=page.LastEvaluatedKey}while(cursor);return rows}
- async commit(changes:Change[]){try{await this.db.send(new TransactWriteCommand({TransactItems:changes.map(c=>{
- const check={TableName:this.TableName,ConditionExpression:c.before?'#v = :v':'attribute_not_exists(pk)',...(c.before?{ExpressionAttributeNames:{'#v':'version'},ExpressionAttributeValues:{':v':c.before}}:{})}
- return c.data===undefined?{Delete:{...check,Key:{pk:c.pk,sk:c.sk}}}:{Put:{...check,Item:{pk:c.pk,sk:c.sk,version:c.before+1,data:c.data,...(c.data.ttl?{ttl:c.data.ttl}:{})}}}
- })}));return true}catch(e){if((e as Error).name==='TransactionCanceledException')return false;throw e}}
-}
-
+import {GeoRoutesClient,CalculateRoutesCommand} from '@aws-sdk/client-geo-routes'
+import {venues,metres} from '../../packages/contracts/catalog'
+import {Engine,write,fail} from './engine'
+const endpoints=['https://api.open-meteo.com/v1/forecast?current=temperature_2m','https://air-quality-api.open-meteo.com/v1/air-quality?current=us_aqi']
+export async function conditions(e:Engine,area:string){const v=venues.find(v=>v.area===area)??venues[0];if(e.space.startsWith('demo:'))return {temp:18,aqi:48,time:null,source:'Simulated winter conditions',stale:false};const row=await e.db.get('conditions',v.area),now=e.now();if(row&&row.data.fetched>now-900000)return row.data;try{const [w,a]=await Promise.all(endpoints.map(async url=>{const r=await fetch(url+'&latitude='+v.lat+'&longitude='+v.lon+'&timeformat=unixtime',{signal:AbortSignal.timeout(3500)});if(!r.ok)throw Error();return (await r.json()).current}));const data={temp:w.temperature_2m,aqi:a.us_aqi,time:Math.min(w.time,a.time)*1000,fetched:now,source:'Open-Meteo · CAMS',stale:now-Math.min(w.time,a.time)*1000>7200000};await e.db.commit([write('conditions',v.area,row,data)]);return data}catch{return row?{...row.data,stale:true}:{temp:null,aqi:null,time:null,stale:true,source:'Conditions unavailable'}}}
+type Point={lat:number,lon:number};type RouteResult={distance:number,targetKm:number,meetsTarget:boolean,source:string,line:number[][]}
+export async function route(e:Engine,venue:string,from:Point,targetKm=1):Promise<RouteResult>{const v=venues.find(v=>v.id===venue);if(!v)fail(404,'NOT_FOUND','Unknown venue.');const target=targetKm*1000,straight=metres(from,v);if(e.space.startsWith('demo:'))return {distance:Math.max(straight,target),targetKm,meetsTarget:true,source:'Simulated route preview',line:[[from.lon,from.lat],[v.lon,v.lat]]};try{const client=new GeoRoutesClient({}),origin=[from.lon,from.lat],destination=[v.lon,v.lat];const direct=await client.send(new CalculateRoutesCommand({Origin:origin,Destination:destination,TravelMode:'Pedestrian',LegGeometryFormat:'Simple',LegAdditionalFeatures:['Summary']}));const directRoute=direct.Routes?.[0],directDistance=directRoute?.Summary?.Distance;if(directRoute?.Legs?.[0]?.Geometry?.LineString&&directDistance!==undefined&&directDistance>=target)return {distance:directDistance,targetKm,meetsTarget:true,source:'Amazon Location · pedestrian route',line:directRoute.Legs[0].Geometry.LineString};const dx=v.lon-from.lon,dy=v.lat-from.lat,base=Math.max(Math.hypot(dx,dy),0.001),perp=[-dy/base,dx/base],candidates:{distance:number,line:number[][]}[]=[];for(const factor of [0.8,1.2,1.8,2.6,3.6]){const offset=target/111000*factor,candidate=[from.lon+dx/2+perp[0]*offset,from.lat+dy/2+perp[1]*offset];const response=await client.send(new CalculateRoutesCommand({Origin:origin,Destination:destination,Waypoints:[{Position:candidate,PassThrough:true}],TravelMode:'Pedestrian',LegGeometryFormat:'Simple',LegAdditionalFeatures:['Summary']}));const selected=response.Routes?.[0],distance=selected?.Summary?.Distance,line=selected?.Legs?.flatMap(leg=>leg.Geometry?.LineString??[]);if(distance!==undefined&&line?.length)candidates.push({distance,line})}const selected=candidates.filter(x=>x.distance>=target).sort((a,b)=>a.distance-b.distance)[0]??candidates.sort((a,b)=>b.distance-a.distance)[0];if(selected)return {distance:selected.distance,targetKm,meetsTarget:selected.distance>=target,source:'Amazon Location · waypoint route',line:selected.line};throw Error('No pedestrian route met target')}catch{return {distance:straight,targetKm,meetsTarget:straight>=target,line:[[from.lon,from.lat],[v.lon,v.lat]],source:'Routing unavailable · straight-line estimate'}}}

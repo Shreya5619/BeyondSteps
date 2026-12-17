@@ -1,18 +1,18 @@
 import {randomUUID,randomBytes,createHash} from 'node:crypto'
 import {z} from 'zod'
-import {venues,initialOffer,metres,type Fix,type Offer} from '../../packages/contracts/catalog'
+import {venues,initialOffers,metres,type Fix,type Offer} from '../../packages/contracts/catalog'
 import type {Row,Store,Change} from './store'
 export class Problem extends Error {constructor(public status:number,public code:string,message:string){super(message)}}
 export function fail(status:number,code:string,message:string):never {throw new Problem(status,code,message)}
-export type Journey={id:string,user:string,offer:string,venue:string,title:string,deal:string,terms:string,mode:'walk'|'counter',state:'reserved'|'active'|'available'|'used'|'cancelled'|'expired',created:number,expires:number,end:number,distance:number,last?:Fix,hash?:string,tokenEnd?:number}
+export type Journey={id:string,user:string,offer:string,venue:string,title:string,deal:string,terms:string,targetKm:number,mode:'walk'|'counter',state:'reserved'|'active'|'available'|'used'|'cancelled'|'expired',created:number,expires:number,end:number,distance:number,last?:Fix,hash?:string,tokenEnd?:number}
 export const fixSchema=z.object({lat:z.number().min(-90).max(90),lon:z.number().min(-180).max(180),accuracy:z.number().positive().max(10000),time:z.number().int().positive()})
 export const hash=(s:string)=>createHash('sha256').update(s).digest('hex')
 export const write=(pk:string,sk:string,row:Row|undefined,data?:unknown):Change=>({pk,sk,before:row?.version??0,data})
 export class Engine{
  constructor(public db:Store,public space:string,public user:string,public now=Date.now){}
  key(kind:string){return this.space+'#'+kind}
- async offers():Promise<Offer[]>{const records=await this.db.list(this.key('offers'));const all=new Map<string,Offer>(venues.map(v=>[v.id,initialOffer(v)]));for(const r of records)all.set(r.sk,r.data);return [...all.values()]}
- async offer(id:string){const row=await this.db.get(this.key('offers'),id);const venue=venues.find(v=>v.id===id);const data:Offer=row?.data??(venue&&initialOffer(venue));if(!data)fail(404,'NO_OFFER','Offer not found.');return {row,data}}
+ async offers():Promise<Offer[]>{const records=await this.db.list(this.key('offers'));const all=new Map<string,Offer>(venues.flatMap(v=>initialOffers(v)).map(o=>[o.id,o]));for(const r of records)all.set(r.sk,r.data);return [...all.values()]}
+ async offer(id:string){const row=await this.db.get(this.key('offers'),id);const data:Offer|undefined=row?.data??(await this.offers()).find(o=>o.id===id);if(!data)fail(404,'NO_OFFER','Offer not found.');return {row,data}}
  async atomic<T>(fn:()=>Promise<[T,Change[]]>){for(let n=0;n<8;n++){const [result,changes]=await fn();if(!changes.length||await this.db.commit(changes))return result;await new Promise(r=>setTimeout(r,5*(n+1)))}return fail(409,'BUSY','Another update is in progress. Try again.')}
  async reserve(id:string,mode:Journey['mode'],request:string){
   const requestKey=this.key('requests#'+this.user),lockKey=this.key('locks#'+this.user)
@@ -24,7 +24,7 @@ export class Engine{
    const {row,data}=await this.offer(id),now=this.now()
    if(data.status!=='active'||data.start>now||data.end<=now||data.remaining<=0)fail(409,'OFFER_UNAVAILABLE','This offer is unavailable.')
    const jid=randomUUID(),expires=Math.min(now+1800000,data.end)
-   const journey:Journey={id:jid,user:this.user,offer:id,venue:data.venue,title:data.title,deal:data.deal,terms:data.terms,mode,state:'reserved',created:now,expires,end:data.end,distance:0}
+   const journey:Journey={id:jid,user:this.user,offer:id,venue:data.venue,title:data.title,deal:data.deal,terms:data.terms,targetKm:data.targetKm,mode,state:'reserved',created:now,expires,end:data.end,distance:0}
    return [jid,[write(this.key('offers'),id,row,{...data,remaining:data.remaining-1}),write(this.key('journeys'),jid,undefined,journey),write(this.key('wallet#'+this.user),jid,undefined,{id:jid}),write(this.key('visits#'+data.venue),jid,undefined,{id:jid}),write(lockKey,id,undefined,{id:jid}),write(requestKey,request,undefined,{id:jid,offer:id,mode,ttl:Math.ceil((now+86400000)/1000)}),write('due',this.space+'|'+jid,undefined,{space:this.space,id:jid,expires})]]
   })
  }

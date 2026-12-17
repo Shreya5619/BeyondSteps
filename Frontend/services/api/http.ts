@@ -19,7 +19,7 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  if(path==='/venues'&&method==='GET')result=venues.filter(v=>!q.area||v.area===q.area)
  else if(path==='/offers'&&method==='GET')result=(await e.offers()).filter(o=>o.status==='active'&&o.end>e.now()&&o.start<=e.now()&&o.remaining>0)
  else if(path==='/conditions'&&method==='GET')result=await conditions(e,q.area??'Indiranagar')
- else if(path==='/routes/preview'&&method==='POST')result=await route(e,venueId.parse(input.venue),fixSchema.pick({lat:true,lon:true}).parse(input.from))
+ else if(path==='/routes/preview'&&method==='POST')result=await route(e,venueId.parse(input.venue),fixSchema.pick({lat:true,lon:true}).parse(input.from),z.number().min(1).max(4).parse(input.targetKm))
  else if(path==='/journeys'&&method==='POST')result={id:await e.reserve(z.string().max(80).parse(input.offer),z.enum(['walk','counter']).parse(input.mode),z.string().uuid().parse(req.headers['idempotency-key']))}
  else if(pieces[1]==='journeys'&&id){await e.owned(id);await e.expire(id)
  if(method==='GET'&&!action)result=customerView((await e.owned(id)).data)
@@ -28,12 +28,24 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  else if(method==='POST'&&action)result=customerView(await e.change(id,action,action==='samples'?input.samples:input.mode))
  else fail(404,'NOT_FOUND','Unknown journey action.')}
  else if(path==='/wallet'&&method==='GET')result=(await e.wallet()).map(customerView)
+ else if(path==='/merchant/request'&&method==='POST'){
+ const venue=venueId.parse(input.venue),pk='membership-requests#'+venue
+ if(demo)fail(400,'DEMO_MEMBER','The demo counter already has access.')
+ const row=await db.get(pk,actor)
+ if(!row&&!await db.commit([write(pk,actor,undefined,{requestedAt:e.now(),status:'pending'})]))fail(409,'BUSY','Reload to check your request.')
+ result={status:'pending'}
+ }
  else if(pieces[1]==='merchant'){const venue=venueId.parse(input.venue??q.venue);await member(e,venue)
  if(path==='/merchant/dashboard'&&method==='GET')result=await dashboard(e,venue)
  else if(path==='/merchant/offers'&&method==='POST')result=await publish(e,input)
+ else if(path==='/merchant/offers/archive'&&method==='POST'){
+ const id=z.string().max(80).parse(input.id);const current=await e.offer(id)
+ if(current.data.venue!==venue)fail(403,'WRONG_VENUE','This campaign belongs to another venue.')
+ result=await publish(e,{...current.data,status:'paused',end:Math.max(current.data.start+1,Math.min(current.data.end,e.now()))})
+ }
  else if(path==='/merchant/settings'){const pk=e.key('settings'),row=await db.get(pk,venue);if(method==='GET')result=row?.data??{hours:'08:00–20:00',access:venues.find(v=>v.id===venue)?.stepFree?'Step-free entrance':'Entrance has a step'}
  else if(method==='POST'){const data=z.object({hours:z.string().trim().min(2).max(100),access:z.string().trim().min(2).max(160)}).parse(input);if(!await db.commit([write(pk,venue,row,data)]))fail(409,'BUSY','Settings changed. Reload and retry.');result=data}else fail(405,'METHOD','Unknown method.')}
- else if(method==='POST'&&['preview','confirm'].includes(action))result=await redeem(e,venue,z.string().parse(input.token),action==='confirm')
+ else if(method==='POST'&&pieces[2]==='redeem'&&['preview','confirm'].includes(action))result=await redeem(e,venue,z.string().parse(input.token),action==='confirm')
  else fail(404,'NOT_FOUND','Unknown merchant action.')}
  else if(pieces[1]==='venue'&&method==='GET'){const v=venues.find(v=>v.id===id);if(!v)fail(404,'NOT_FOUND','Unknown venue.');result={...v,...(await db.get(e.key('settings'),id))?.data}}
  else fail(404,'NOT_FOUND','Unknown endpoint.')
@@ -41,5 +53,6 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  }catch(err){const problem=err instanceof Problem?err:err instanceof z.ZodError?new Problem(422,'INVALID_INPUT',err.issues[0].message):new Problem(500,'INTERNAL','The service could not complete this request.')
  return {statusCode:problem.status,body:JSON.stringify({message:problem.message,code:problem.code,requestId})}}}
 export async function handler(event:any){const db=new CloudStore(process.env.TABLE!)
- if(event.source==='aws.events'){for(const r of await db.list('due'))if(r.data.expires<=Date.now())await new Engine(db,r.data.space,'worker').expire(r.data.id);return}
+ if(event.source==='aws.events'){await Promise.all([sweep(db),...['Indiranagar','Koramangala'].map(area=>conditions(new Engine(db,'live','worker'),area))]);return}
  const res=await dispatch(db,{path:event.rawPath,method:event.requestContext.http.method,actor:event.requestContext.authorizer?.jwt?.claims?.sub,headers:event.headers??{},body:event.body,query:event.queryStringParameters});return {...res,headers:{'content-type':'application/json','cache-control':'no-store'}}}
+export async function sweep(db:Store){for(const r of await db.list('due'))if(r.data.expires<=Date.now())await new Engine(db,r.data.space,'worker').expire(r.data.id)}
