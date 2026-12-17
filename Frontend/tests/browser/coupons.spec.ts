@@ -1,0 +1,22 @@
+import {test,expect} from '@playwright/test'
+
+test('mobile coupon selection, wallet and redemption',async({page})=>{
+  await page.setViewportSize({width:360,height:800})
+  await page.goto('/venue/ember')
+  await page.getByRole('radio',{name:/2 km walk/}).check()
+  await expect(page.locator('.couponChoice:has(:checked) .offerStamp')).toHaveText('7% off')
+  await page.getByText('Buy coupon').click()
+  await page.waitForURL('**/journey/*')
+  await page.goto('/wallet')
+  const pass=page.locator('.walletPass')
+  await expect(pass).toContainText('7% off')
+  await expect(pass).toContainText('Ready to start')
+  await pass.click()
+  await page.getByRole('button',{name:'Start journey'}).click()
+  await page.getByText('Simulate demo walk').click()
+  await expect(page.getByText(/Simulated arrival/)).toBeVisible()
+  await page.getByText('Confirm arrival').click()
+  await page.getByText('Show redemption code').click()
+  await expect(page.getByAltText('One-time merchant redemption QR')).toBeVisible()
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+})

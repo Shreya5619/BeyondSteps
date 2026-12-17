@@ -1,3 +1,4 @@
+import "./coupons.css";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import QRCode from "qrcode";
@@ -12,11 +13,17 @@ import {
 } from "lucide-react";
 import { venues, menuForVenue, type VenueRecord } from "../../../packages/contracts/catalog";
 import { api, auth, demo, useData, useAction } from "./client";
-import { Atlas, Notice, locate } from "./discover";
+import { Atlas, Notice, locate, PreorderPicker } from "./discover";
+const couponTime = (time:number) => new Date(time).toLocaleString("en-IN",{
+  day:"numeric",month:"short",hour:"numeric",minute:"2-digit"
+});
+const statusLabels:Record<string,string> = {reserved:"Ready to start",active:"Walking",available:"Ready to redeem",used:"Redeemed",expired:"Expired",cancelled:"Cancelled"};
 export function Wallet() {
   const w = useData<any[]>("/wallet"),
     catalog = useData<VenueRecord[]>("/venues"),
     [tab, setTab] = useState("Current");
+  const past = tab === "Past";
+  const entries = w.value?.filter(j=>["expired","used","cancelled"].includes(j.state)===past);
   return (
     <>
       <span className="eyebrow">
@@ -32,44 +39,32 @@ export function Wallet() {
         ))}
       </div>
       <Notice message={w.error} />
-      {w.value?.length === 0 && (
+      {entries?.length === 0 && (
         <div className="slab">
           <Ticket />
-          <h2>Your first walking reward awaits</h2>
+          <h2>{past?"No past coupons yet":"Find your next walking reward"}</h2>
           <Link className="btn warm" to="/explore">
             Explore offers <ArrowRight />
           </Link>
         </div>
       )}
-      {w.value
-        ?.filter(
-          (j) =>
-            ["expired", "used", "cancelled"].includes(j.state) ===
-            (tab === "Past"),
-        )
-        .map((j) => (
-          <Link
-            className="row"
-            key={j.id}
-            to={
-              (j.state === "available" || j.state === "used"
-                ? "/reward/"
-                : "/journey/") + j.id
-            }
-          >
+      <div className="walletGrid">
+        {entries?.map(j=>(
+          <Link className="walletPass" key={j.id} data-state={j.state}
+            to={(["available","used"].includes(j.state)?"/reward/":"/journey/")+j.id}>
+            <strong className="offerStamp">{j.deal}</strong>
             <div>
-              <small>
-                {catalog.value?.find((v) => v.id === j.venue)?.name ??
-                  venues.find((v) => v.id === j.venue)?.name}
-              </small>
-              <h3>{j.title}</h3>
+              <small className="passState">{statusLabels[j.state]}</small>
+              <h3>{catalog.value?.find(v=>v.id===j.venue)?.name ?? venues.find(v=>v.id===j.venue)?.name ?? j.venue}</h3>
+              <span>{j.title}</span>
+              <p><Footprints/> {j.targetKm} km walk</p>
+              {j.state==="active" && <progress aria-label="Walking progress" value={Math.min(j.distance,j.targetKm*1000)} max={j.targetKm*1000}/>}
+              <small>{past?"Added "+couponTime(j.created):"Expires "+couponTime(j.expires)}</small>
             </div>
-            <span>
-              {j.state} · {j.deal}
-            </span>
-            <ArrowRight />
+            <ArrowRight/>
           </Link>
         ))}
+      </div>
       {!w.value && !w.error && <div className="skeleton" />}
     </>
   );
@@ -267,21 +262,22 @@ export function Journey() {
                   <button className="warm" disabled={a.busy} onClick={()=>a.run(start)}>Start journey</button>
                 </div>
               </>}
+              {j.draft && <section className="slab">
+                <h3>Saved preorder</h3>
+                <p>Sent to the restaurant when you start walking.</p>
+                {j.draft.map((item:any)=><p key={item.id}>{item.quantity} × {item.name} · ₹{item.price*item.quantity}</p>)}
+              </section>}
               {j.order && (
                 <section className="slab">
                   <h3>Preorder · {j.order.status === "Preparing" ? "Cooking started" : j.order.status === "Ready" ? "Cooking finished" : j.order.status}</h3>
                   <ul>{j.order.items.map((item: any) => <li key={item.id}>{item.name} × {item.quantity} · ₹{(item.price * item.quantity).toFixed(2)}</li>)}</ul>
                 </section>
               )}
-              {v && (
+              {(!j.order || j.order.status==="Placed") && (
                 <section className="menuList">
-                  <h3>{j.order ? "Add more items" : "Preorder while walking"}</h3>
-                  <p>Choose dishes now and the restaurant will see your route and ETA.</p>
-                  {menuForVenue(v).map((item) => {
-                    const quantity = orderQuantities[item.id] ?? 0;
-                    return <article className="row" key={item.id}><div><b>{item.name}</b><p>{item.description}</p><small>₹{item.price.toFixed(2)}</small></div><div className="quantity"><button type="button" disabled={!quantity} onClick={() => setOrderQuantities({...orderQuantities,[item.id]:Math.max(0,quantity-1)})}>−</button><strong>{quantity}</strong><button type="button" onClick={() => setOrderQuantities({...orderQuantities,[item.id]:Math.min(20,quantity+1)})}>+</button></div></article>;
-                  })}
-                  <button className="warm" disabled={a.busy || !Object.values(orderQuantities).some(Boolean)} onClick={() => a.run(async () => { const items=Object.entries(orderQuantities).filter(([,quantity])=>quantity>0).map(([id,quantity])=>({id,quantity})); d.set(await api(path+"/preorder",{items})); setOrderQuantities({}); })}>Send preorder to restaurant</button>
+                  <h3>{j.order || j.draft ? "Add more items" : "Preorder dishes"}</h3>
+                  <PreorderPicker menu={menuForVenue(v)} quantities={orderQuantities} setQuantities={setOrderQuantities}/>
+                  <button className="warm" disabled={a.busy || !Object.values(orderQuantities).some(Boolean)} onClick={() => a.run(async () => { const items=Object.entries(orderQuantities).filter(([,quantity])=>quantity>0).map(([id,quantity])=>({id,quantity})); d.set(await api(path+"/preorder",{items})); setOrderQuantities({}); })}>{j.state==="reserved"?"Save for journey":"Send preorder to restaurant"}</button>
                 </section>
               )}
               {j.mode === "walk" && (
@@ -451,20 +447,17 @@ export function Reward() {
       <h1>Your <em>coupon</em></h1>
       <Notice message={a.error || d.error} />
       {j && (
-        <div className="ticket">
-          <small>
-            {catalog.value?.find((v) => v.id === j.venue)?.name ??
-              venues.find((v) => v.id === j.venue)?.name}
-          </small>
-          <h2>
-            {j.deal} · {j.title}
-          </h2>
-          <p>{j.terms}</p>
-          <p>
-            {j.mode === "counter"
-              ? "Present at the counter for staff confirmation."
-              : "GPS arrival recorded. Present at the counter."}
-          </p>
+        <div className="ticket rewardPass">
+          <div className="passHead">
+            <span>{catalog.value?.find(v=>v.id===j.venue)?.name ?? venues.find(v=>v.id===j.venue)?.name}</span>
+            <h2>{j.deal}</h2>
+            <strong>{j.title}</strong>
+          </div>
+          <p><Footprints/> {j.targetKm} km goal · {(j.distance/1000).toFixed(2)} km walked</p>
+          <details className="couponTerms"><summary>Coupon terms</summary>
+            <p>{j.terms.replace(" Counter pickup remains available as an accessible alternative.","")}</p>
+          </details>
+          {j.state==="available" && j.expires>now && <p>Show your code at the counter by {couponTime(j.expires)}.</p>}
           {j.state === "available" && j.expires > now ? (
             <>
               {code && code.expires > now ? (

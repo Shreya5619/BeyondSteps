@@ -5,12 +5,20 @@ import type {Row,Store,Change} from './store'
 export class Problem extends Error {constructor(public status:number,public code:string,message:string){super(message)}}
 export function fail(status:number,code:string,message:string):never {throw new Problem(status,code,message)}
 export type OrderItem={id:string,name:string,price:number,quantity:number}
-export type Journey={id:string,user:string,offer:string,venue:string,title:string,deal:string,terms:string,targetKm:number,mode:'walk'|'counter',state:'reserved'|'active'|'available'|'used'|'cancelled'|'expired',created:number,completedAt?:number,expires:number,end:number,distance:number,distanceLeft?:number,routeVerified?:boolean,areas?:Record<string,number>,reviewed?:boolean,speedFlag?:boolean,order?:{items:OrderItem[],status:"Placed"|"Preparing"|"Ready"|"Collected"},share?:boolean,inventoryDay?:string,last?:Fix,hash?:string,tokenEnd?:number}
+export type Journey={id:string,user:string,offer:string,venue:string,title:string,deal:string,terms:string,targetKm:number,mode:'walk'|'counter',state:'reserved'|'active'|'available'|'used'|'cancelled'|'expired',created:number,completedAt?:number,expires:number,end:number,distance:number,distanceLeft?:number,routeVerified?:boolean,areas?:Record<string,number>,reviewed?:boolean,speedFlag?:boolean,draft?:OrderItem[],order?:{items:OrderItem[],status:"Placed"|"Preparing"|"Ready"|"Collected"},share?:boolean,inventoryDay?:string,last?:Fix,hash?:string,tokenEnd?:number}
 export const fixSchema=z.object({lat:z.number().min(-90).max(90),lon:z.number().min(-180).max(180),accuracy:z.number().positive().max(10000),time:z.number().int().positive(),speed:z.number().nonnegative().optional()})
 export const hash=(s:string)=>createHash('sha256').update(s).digest('hex')
 export const write=(pk:string,sk:string,row:Row|undefined,data?:unknown):Change=>({pk,sk,before:row?.version??0,data})
 // Roughly 90 m cells around Bengaluru. Store only opaque keys and walk progress.
 export const areaKey=(lat:number,lon:number)=>hash(Math.floor(lat*1200)+','+Math.floor(lon*1200))
+function orderItems(venue:VenueRecord,requested:{id:string,quantity:number}[]){
+ const menu=menuForVenue(venue)
+ return requested.map(({id,quantity})=>{
+  const dish=menu.find(item=>item.id===id)
+  if(!dish)fail(422,'MENU_ITEM','One selected dish is unavailable.')
+  return {id,name:dish.name,price:dish.price,quantity}
+ })
+}
 export class Engine{
  constructor(public db:Store,public space:string,public user:string,public now=Date.now){}
  key(kind:string){return this.space+'#'+kind}
@@ -34,13 +42,14 @@ export class Engine{
    if(data.status!=='active'||data.start>now||data.end<=now||data.remaining<=0)fail(409,'OFFER_UNAVAILABLE','This offer is unavailable.')
    const jid=randomUUID(),expires=Math.min(now+7200000,data.end),venue=await this.venue(data.venue)
    if(!venue)fail(404,'VENUE_NOT_FOUND','This coupon belongs to an unavailable restaurant.')
-   const journey:Journey={id:jid,user:this.user,offer:id,venue:data.venue,title:data.title,deal:data.deal,terms:data.terms,targetKm:data.targetKm,mode:'walk',inventoryDay:this.day(),share:options.share===true,state:'reserved',created:now,expires,end:data.end,distance:0}
+   const draft=options.preorderItems?.length?orderItems(venue,options.preorderItems):undefined
+   const journey:Journey={draft,id:jid,user:this.user,offer:id,venue:data.venue,title:data.title,deal:data.deal,terms:data.terms,targetKm:data.targetKm,mode:'walk',inventoryDay:this.day(),share:options.share===true,state:'reserved',created:now,expires,end:data.end,distance:0}
    return [jid,[write(this.key('offers'),id,row,{...data,inventoryDay:this.day(),remaining:data.remaining-1}),write(this.key('journeys'),jid,undefined,journey),write(this.key('wallet#'+this.user),jid,undefined,{id:jid}),write(this.key('visits#'+data.venue),jid,undefined,{id:jid}),write(lockKey,id,undefined,{id:jid}),write(requestKey,request,undefined,{id:jid,offer:id,mode,ttl:Math.ceil((now+86400000)/1000)}),write('due',this.space+'|'+jid,undefined,{space:this.space,id:jid,expires})]]
   })
  }
  async raw(id:string){const r=await this.db.get(this.key('journeys'),id) as Row<Journey>|undefined;if(!r)fail(404,'NOT_FOUND','Journey not found.');return r}
  async owned(id:string){const r=await this.raw(id);if(r.data.user!==this.user)fail(403,'FORBIDDEN','This journey belongs to another visitor.');return r}
- async preorder(id:string,requested:{id:string,quantity:number}[]){return this.atomic(async()=>{const r=await this.owned(id),j=r.data;if(!['reserved','active'].includes(j.state)||j.expires<=this.now())fail(409,'JOURNEY_CLOSED','This journey is no longer active.');if(j.order&&j.order.status!=='Placed')fail(409,'ORDER_STARTED','The restaurant has already started preparing this order.');const venue=await this.venue(j.venue);if(!venue)fail(404,'VENUE_NOT_FOUND','Restaurant unavailable.');const menu=menuForVenue(venue),items=requested.map(x=>{const dish=menu.find(m=>m.id===x.id);if(!dish)fail(422,'MENU_ITEM','One selected dish is unavailable.');return {...dish,quantity:x.quantity}});if(!items.length)fail(422,'MENU_EMPTY','Select at least one dish.');const merged=[...(j.order?.items??[])];for(const item of items){const old=merged.find(x=>x.id===item.id);if(old)old.quantity+=item.quantity;else merged.push(item)}const next={...j,order:{items:merged,status:'Placed' as const}};return [next,[write(this.key('journeys'),id,r,next)]]})}
+ async preorder(id:string,requested:{id:string,quantity:number}[]){return this.atomic(async()=>{const r=await this.owned(id),j=r.data;if(!['reserved','active'].includes(j.state)||j.expires<=this.now())fail(409,'JOURNEY_CLOSED','This journey is no longer active.');if(j.order&&j.order.status!=='Placed')fail(409,'ORDER_STARTED','The restaurant has already started preparing this order.');const venue=await this.venue(j.venue);if(!venue)fail(404,'VENUE_NOT_FOUND','Restaurant unavailable.');const items=orderItems(venue,requested);if(!items.length)fail(422,'MENU_EMPTY','Select at least one dish.');const merged=[...(j.order?.items??j.draft??[])];for(const item of items){const old=merged.find(x=>x.id===item.id);if(old)old.quantity+=item.quantity;else merged.push(item)}const next=j.state==='reserved'?{...j,draft:merged}:{...j,order:{items:merged,status:'Placed' as const}};return [next,[write(this.key('journeys'),id,r,next)]]})}
  async release(id:string,state:'cancelled'|'expired'){return this.atomic(async()=>{
   const row=state==='cancelled'?await this.owned(id):await this.raw(id),j=row.data
   if(['expired','cancelled','used'].includes(j.state)||(state==='expired'&&j.expires>this.now()))return [false,[]]
@@ -57,7 +66,10 @@ export class Engine{
    else if(action==='erase'){delete j.last;delete j.areas;j.distance=0}
    else{
     if(j.expires<=now||!['reserved','active'].includes(j.state))fail(409,'JOURNEY_CLOSED','This journey is no longer active.')
-    if(action==='start'){j.state='active'}
+    if(action==='start'){
+     j.state='active'
+     if(j.draft?.length){j.order={items:j.draft,status:'Placed'};delete j.draft}
+    }
     else if(action==='simulate'&&this.space.startsWith('demo:')&&j.mode==='walk'){const v=await this.venue(j.venue);if(!v)fail(404,'VENUE_NOT_FOUND','This journey belongs to an unavailable restaurant.');j.state='active';j.distance=Math.max(j.distance,j.targetKm*1000);j.distanceLeft=0;j.routeVerified=true;j.last={lat:v.lat,lon:v.lon,time:now,accuracy:8}}
     else if(action==='samples'){
      if(j.state!=='active'||j.mode!=='walk')fail(409,'START_REQUIRED','Start location recording first.')

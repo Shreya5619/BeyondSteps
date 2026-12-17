@@ -8,7 +8,7 @@ import {venues,menuForVenue,type VenueRecord} from '../../packages/contracts/cat
 import {CloudStore,type Store} from './store'
 import {signedPhotoUrl,uploadRestaurantPhoto} from './photos'
 export type RequestInfo={path:string,method:string,headers:Record<string,string|undefined>,body?:string,actor?:string,query?:Record<string,string|undefined>}
-async function presentVenue(v:VenueRecord){const withMenu={...v,menuItems:menuForVenue(v)};return v.imageKey?{...withMenu,imageUrl:await signedPhotoUrl(v.imageKey)}:withMenu}
+async function presentVenue(e:Engine,v:VenueRecord){if(e.space.startsWith("demo:")&&v.id.startsWith("restaurant-"))v={...v,imageUrl:(await e.db.get(e.key("photos"),v.id))?.data.url};const withMenu={...v,menuItems:menuForVenue(v)};return v.imageKey?{...withMenu,imageUrl:await signedPhotoUrl(v.imageKey)}:withMenu}
 export async function dispatch(db:Store,req:RequestInfo){const requestId=randomUUID()
  try{if(req.method==='OPTIONS')return {statusCode:204,body:''}
  const [,scope,...parts]=req.path.split('/');const path='/'+parts.join('/'),demo=scope==='demo'
@@ -17,10 +17,10 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  const actor=demo?(req.headers['x-demo-role']==='merchant'?'counter':'guest'):req.actor
  if(!actor)fail(401,'SIGN_IN','Sign in to continue.')
  const e=new Engine(db,demo?'demo:'+room:'live',actor),method=req.method
- if((req.body?.length??0)>(path==='/merchant/photo'?7000000:16000))fail(413,'TOO_LARGE','Request too large.')
+ if((req.body?.length??0)>(path==='/merchant/photo'?7000000:demo&&path==='/merchant/signup'?196000:16000))fail(413,'TOO_LARGE','Request too large.')
  let input:any={};if(req.body){try{input=JSON.parse(req.body)}catch{fail(400,'BAD_JSON','Invalid JSON.')}if(!input||typeof input!=='object'||Array.isArray(input))fail(422,'BAD_INPUT','Expected a JSON object.')}
  const q=req.query??{},pieces=path.split('/'),id=pieces[2],action=pieces[3];let result:unknown
- if(path==='/venues'&&method==='GET'){const rows=await db.list('catalog#venues'),existing=new Set(rows.map(r=>r.sk)),missing=venues.filter(v=>!existing.has(v.id));if(missing.length)await db.commit(missing.map(v=>write('catalog#venues',v.id,undefined,v)));const records=await db.list('catalog#venues');result=await Promise.all(records.map(r=>r.data as VenueRecord).filter(v=>!q.area||v.area===q.area).map(presentVenue))}
+ if(path==='/venues'&&method==='GET'){const rows=await db.list('catalog#venues'),existing=new Set(rows.map(r=>r.sk)),missing=venues.filter(v=>!existing.has(v.id));if(missing.length)await db.commit(missing.map(v=>write('catalog#venues',v.id,undefined,v)));const records=await db.list('catalog#venues');result=await Promise.all(records.map(r=>r.data as VenueRecord).filter(v=>!q.area||v.area===q.area).map(v=>presentVenue(e,v)))}
  else if(path==='/leaderboard/weekly'&&method==='GET'){
    const day=86400000,local=new Date(e.now()+19800000)
    local.setUTCHours(0,0,0,0)
@@ -60,10 +60,10 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  }
  else if(path==='/merchant/photo'&&method==='POST'){if(demo)fail(401,'SIGN_IN','Sign in as a restaurant to upload an image.');result=await uploadRestaurantPhoto(actor,input)}
  else if(path==='/merchant/signup'&&method==='POST')result=await registerRestaurant(e,input)
- else if(path==='/merchant/profile'&&method==='GET'){result={profiles:await Promise.all((await restaurantProfiles(e)).map(presentVenue))}}
+ else if(path==='/merchant/profile'&&method==='GET'){result={profiles:await Promise.all((await restaurantProfiles(e)).map(v=>presentVenue(e,v)))}}
  else if(pieces[1]==='merchant'){const venue=venueId.parse(input.venue??q.venue);await member(e,venue)
  if(path==='/merchant/dashboard'&&method==='GET')result=await dashboard(e,venue)
- else if(path==='/merchant/orders'&&method==='GET'){const refs=await db.list(e.key('visits#'+venue));const list=await Promise.all(refs.map(async r=>{await e.expire(r.sk);return (await e.raw(r.sk)).data}));result=await Promise.all(list.filter(j=>j.order||(j.share&&j.last)).sort((a,b)=>b.created-a.created).map(async j=>{const location=j.share&&j.last?{lat:j.last.lat,lon:j.last.lon,time:j.last.time}:null;const progress=location?await route(e,venue,{lat:location.lat,lon:location.lon}):null;const eta=progress?(progress as any).durationSeconds??progress.distance/1.33:null;return {id:j.id,order:j.order,state:j.state,location,locationShared:!!j.share,route:progress,etaMinutes:eta?Math.max(1,Math.ceil(eta/60)):null}}))}
+ else if(path==='/merchant/orders'&&method==='GET'){const refs=await db.list(e.key('visits#'+venue));const list=await Promise.all(refs.map(async r=>{await e.expire(r.sk);return (await e.raw(r.sk)).data}));result=await Promise.all(list.filter(j=>(j.order&&q.shared!=='true')||(j.share&&j.state==='active')).sort((a,b)=>b.created-a.created).map(async j=>{const location=j.state==='active'&&j.share&&j.last?{lat:j.last.lat,lon:j.last.lon,time:j.last.time}:null;const progress=location?await route(e,venue,{lat:location.lat,lon:location.lon}):null;const eta=progress?(progress as any).durationSeconds??progress.distance/1.33:null;return {id:j.id,order:j.order,state:j.state,location,locationShared:j.state==='active'&&!!j.share,route:progress,etaMinutes:eta?Math.max(1,Math.ceil(eta/60)):null}}))}
  else if(path==='/merchant/orders'&&method==='POST'){const status=z.enum(['Preparing','Ready','Collected']).parse(input.status);result=await e.atomic(async()=>{const r=await e.raw(z.string().uuid().parse(input.id)),j=r.data;if(j.venue!==venue||!j.order)fail(404,'ORDER','Order unavailable.');if(['cancelled','expired'].includes(j.state)||j.expires<=e.now()&&j.state!=='used')fail(409,'CLOSED','Order closed.');if(j.order.status===status)return [true,[]];if(({Preparing:'Placed',Ready:'Preparing',Collected:'Ready'})[status]!==j.order.status)fail(409,'STATUS','Refresh the order before updating.');return [true,[write(r.pk,r.sk,r,{...j,order:{...j.order,status}})]]})}
  else if(path==='/merchant/offers'&&method==='POST')result=await publish(e,input)
  else if(path==='/merchant/offers/archive'&&method==='POST'){
@@ -75,7 +75,7 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  else if(method==='POST'){const data=z.object({hours:z.string().trim().min(2).max(100),access:z.string().trim().min(2).max(160)}).parse(input);if(!await db.commit([write(pk,venue,row,data)]))fail(409,'BUSY','Settings changed. Reload and retry.');result=data}else fail(405,'METHOD','Unknown method.')}
  else if(method==='POST'&&pieces[2]==='redeem'&&['preview','confirm'].includes(action))result=await redeem(e,venue,z.string().parse(input.token),action==='confirm')
  else fail(404,'NOT_FOUND','Unknown merchant action.')}
- else if(pieces[1]==='venue'&&method==='GET'){const v=venues.find(v=>v.id===id)??(await db.get('catalog#venues',id))?.data;if(!v)fail(404,'NOT_FOUND','Unknown venue.');result=await presentVenue({...v,...(await db.get(e.key('settings'),id))?.data})}
+ else if(pieces[1]==='venue'&&method==='GET'){const v=venues.find(v=>v.id===id)??(await db.get('catalog#venues',id))?.data;if(!v)fail(404,'NOT_FOUND','Unknown venue.');result=await presentVenue(e,{...v,...(await db.get(e.key('settings'),id))?.data})}
  else fail(404,'NOT_FOUND','Unknown endpoint.')
  return {statusCode:200,body:JSON.stringify(result)}
  }catch(err){const problem=err instanceof Problem?err:err instanceof z.ZodError?new Problem(422,'INVALID_INPUT',err.issues[0].message):new Problem(500,'INTERNAL','The service could not complete this request.')

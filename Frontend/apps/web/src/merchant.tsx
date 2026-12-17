@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useLocation, Link, useNavigate } from "react-router-dom";
 import {
+  ImagePlus,
   BarChart3,
   Store,
   Ticket,
@@ -13,7 +14,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
-  venues,
+  restaurantTypes,
   type Offer,
   type VenueRecord,
 } from "../../../packages/contracts/catalog";
@@ -145,7 +146,33 @@ function Redeem({ venue }: { venue: string }) {
     </section>
   );
 }
-const date = (n: number) => new Date(n).toISOString().slice(0, 10);
+const midnight = (day:string) => Date.parse(day+"T00:00:00+05:30");
+const dayMs=86400000;
+function campaignState(o:Offer){
+  if(o.end<=Date.now())return "Ended";
+  if(o.status==="draft")return "Draft";
+  if(o.status==="paused")return "Paused";
+  if(o.start>Date.now())return "Scheduled";
+  return o.remaining?"Active":"Sold out today";
+}
+function CouponResults({rows}:{rows:Stats[]}){
+  return <section className="couponResults">
+    <h2>Coupon performance</h2>
+    <p>All-time results by campaign. Stock resets daily at midnight IST.</p>
+    {rows.length===0 && <p>No campaigns yet.</p>}
+    {rows.map(o=><article className="sampleLine" key={o.id}>
+      <div className="sectionHead">
+        <strong>{o.title} · {o.targetKm} km · {o.deal}</strong>
+        <span className="passState">{campaignState(o)}</span>
+      </div>
+      <progress aria-label={o.title+" redemptions"} max={Math.max(1,o.reservations)} value={o.used}/>
+      <b>{o.used} redeemed / {o.reservations} reserved · {o.reservations?Math.round(100*o.used/o.reservations)+"% conversion":"No reservations yet"}</b>
+      <small>{o.arrivals} arrivals · {o.preorders} preorders · {o.remaining} of {o.capacity} left today</small>
+    </article>)}
+    <Link className="textLink" to="/merchant/campaigns">Manage promotional coupons →</Link>
+  </section>
+}
+const date = (n: number) => new Date(n+19800000).toISOString().slice(0, 10);
 function Campaigns({
   venue,
   rows,
@@ -166,29 +193,38 @@ function Campaigns({
     end: date(Date.now() + 30 * 86400000),
     status: "active",
   });
+  const editor=useRef<HTMLHeadingElement>(null);
   const [f, set] = useState(blank),
     [preview, setPreview] = useState(false),
     a = useAction();
   return (
-    <section className="slab">
-      <h2>Campaigns</h2>
+    <section className="slab campaignEditor">
+      <h2>Promotional coupons</h2>
+      <p>Set daily stock and walking goals. Changes apply to new reservations only.</p>
+      <button className="warm" onClick={()=>{set(blank());setPreview(false);editor.current?.scrollIntoView({block:"center"})}}>New campaign</button>
       {rows.map((o) => (
         <div className="row" key={o.id}>
           <span>
-            {o.targetKm} km · {o.deal} · {o.title} · {o.status} · {o.remaining}{" "}
-            left
+            <b>{o.title} · {o.targetKm} km · {o.deal}</b><br/>
+            {campaignState(o)} · {o.remaining} / {o.capacity} left today<br/>
+            <small>{o.start?date(o.start):"Always available"} – {date(o.end-1)} · {o.used} redeemed</small>
           </span>
           <button
             onClick={() => {
-              set({ ...o, start: date(o.start), end: date(o.end) });
+              set({ ...o, start: date(o.start), end: date(o.end-1) });
+              editor.current?.scrollIntoView({block:"center"});
               setPreview(false);
             }}
           >
             Edit campaign
           </button>
+          {o.end>Date.now() && <button disabled={a.busy} onClick={()=>a.run(async()=>{
+            await api("/merchant/offers",{...o,venue,status:o.status==="active"?"paused":"active"});
+            reload();
+          })}>{o.status==="active"?"Pause":o.status==="draft"?"Publish":"Resume"}</button>}
         </div>
       ))}
-      <h3>{f.id ? "Edit campaign" : "Create campaign"}</h3>
+      <h3 ref={editor}>{f.id ? "Edit campaign" : "Create campaign"}</h3>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -203,10 +239,10 @@ function Campaigns({
                   title: "Offer title",
                   deal: "Discount",
                   terms: "Offer terms",
-                  capacity: "Total inventory",
+                  capacity: "Daily coupon limit",
                   targetKm: "Walking distance target (km)",
-                  start: "Start date (UTC)",
-                  end: "End date (UTC, exclusive)",
+                  start: "Start date (IST)",
+                  end: "Last day (IST, inclusive)",
                 }[k]
               }
               <input
@@ -218,12 +254,17 @@ function Campaigns({
                       ? "date"
                       : "text"
                 }
+                min={k==="capacity"||k==="targetKm"?1:k==="end"?f.start:undefined}
+                max={k==="capacity"?10000:k==="targetKm"?4:undefined}
+                minLength={k==="terms"?4:k==="title"?2:1}
+                maxLength={k==="terms"?500:k==="title"?100:k==="deal"?40:undefined}
+                placeholder={k==="deal"?"e.g. 15% off":undefined}
                 value={f[k]}
                 onChange={(e) => {
                   set({
                     ...f,
                     [k]:
-                      k === "capacity"
+                      k === "capacity" || k === "targetKm"
                         ? Number(e.target.value)
                         : e.target.value,
                   });
@@ -254,6 +295,7 @@ function Campaigns({
           disabled={a.busy}
           onClick={() =>
             a.run(async () => {
+              if(!window.confirm("End this campaign for new reservations?"))return;
               await api("/merchant/offers/archive", { venue, id: f.id });
               set(blank());
               setPreview(false);
@@ -270,7 +312,7 @@ function Campaigns({
             {f.title} · {f.deal}
           </h3>
           <p>
-            {f.terms} · {f.capacity} coupons
+            {f.terms} · {f.targetKm} km · {f.capacity} coupons per day · {f.status}
           </p>
           <button
             className="warm"
@@ -281,8 +323,8 @@ function Campaigns({
                   ...f,
                   id: f.id || undefined,
                   venue,
-                  start: Date.parse(f.start),
-                  end: Date.parse(f.end),
+                  start: Math.max(0,midnight(f.start)),
+                  end: midnight(f.end)+dayMs,
                 });
                 set(blank());
                 setPreview(false);
@@ -333,26 +375,25 @@ function VenueSettings({ venue }: { venue: string }) {
     </section>
   );
 }
-function Orders({ venue }: { venue: string }) {
-  const path = "/merchant/orders?venue=" + venue,
+function Orders({ venue, overview=false }: { venue: string; overview?:boolean }) {
+  const path = "/merchant/orders?venue=" + venue + (overview?"&shared=true":""),
     d = useData<any[]>(path),
-    profiles = useData<VenueRecord[]>("/venues"),
+    restaurant = useData<VenueRecord>("/venue/"+venue),
     a = useAction();
   useEffect(() => {
-    const timer = setInterval(
-      () =>
-        api(path)
-          .then(d.set)
-          .catch(() => {}),
-      10000,
-    );
-    return () => clearInterval(timer);
-  }, [path]);
+    if (!d.value) return;
+    let current=true;
+    const timer=setTimeout(()=>api(path)
+      .then(data=>{if(current)d.set(data)})
+      .catch(()=>{if(current)d.reload()}), 10000);
+    return ()=>{current=false;clearTimeout(timer)};
+  }, [path,d.value]);
   return (
     <section className="slab">
-      <h2>Preorders and incoming walkers</h2>
+      <h2>{overview?"Shared walker locations":"Preorders and incoming walkers"}</h2>
+      {overview && <p>Latest shared GPS readings · Updates every 10 seconds</p>}
       <Notice message={d.error || a.error} />
-      {d.value?.length === 0 && <p>No incoming orders or shared locations.</p>}
+      {d.value?.length === 0 && <p>{overview?"No active walkers sharing location.":"No incoming orders or shared locations."}</p>}
       {d.value?.map((j) => {
         const next = j.order && (
           {
@@ -363,8 +404,8 @@ function Orders({ venue }: { venue: string }) {
         )[j.order.status];
         return (
           <article className="row" key={j.id}>
-            <div>
-              <b>{j.order ? j.order.items.map((item: any) => `${item.name} × ${item.quantity}`).join(", ") : "Incoming walker"}</b>
+            <div style={{width:"100%"}}>
+              <b>{j.order ? j.order.items.map((item: any) => `${item.name} × ${item.quantity}`).join(", ") : "Incoming walker #"+j.id.slice(0,8)}</b>
               {j.order && <p>#{j.id.slice(0, 8)} · Cooking stage: <b>{j.order.status}</b> · {j.state}</p>}
               {j.location && (
                 <a
@@ -379,11 +420,14 @@ function Orders({ venue }: { venue: string }) {
                   {new Date(j.location.time).toLocaleTimeString()}
                 </a>
               )}
-              {!j.location && j.order && <p>Live map unavailable until the customer enables “Share location with restaurant”.</p>}
-              {j.route?.line && <Atlas items={profiles.value?.filter(v => v.id === venue) ?? []} line={j.route.line} position={j.location ?? undefined} />}
+              {!j.location && j.locationShared && <p>Sharing is on. Waiting for a precise GPS reading from the walker; the restaurant is shown on the map in the meantime.</p>}
+              {!j.locationShared && j.state==="active" && <p>Location sharing is off.</p>}
+              {j.locationShared && j.state==="active" && <Suspense fallback={<p>Loading map…</p>}>
+                <Atlas items={restaurant.value?[restaurant.value]:[]} line={j.location && !j.route?.unavailable?j.route?.line:undefined} position={j.location ?? undefined}/>
+              </Suspense>}
               {j.etaMinutes && <p>Estimated arrival: {j.etaMinutes} minutes</p>}
             </div>
-            {next && !["cancelled", "expired"].includes(j.state) && (
+            {!overview && next && !["cancelled", "expired"].includes(j.state) && (
               <button
                 disabled={a.busy}
                 onClick={() =>
@@ -420,11 +464,37 @@ const blankDish = (): MenuDraft => ({
   diet: [],
   allergens: "",
 });
+async function demoCover(file:File) {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement("canvas");
+    for (const edge of [960,720,480]) {
+      const scale = Math.min(1, edge / Math.max(bitmap.width,bitmap.height));
+      canvas.width = Math.max(1,Math.round(bitmap.width*scale));
+      canvas.height = Math.max(1,Math.round(bitmap.height*scale));
+      canvas.getContext("2d")!.drawImage(bitmap,0,0,canvas.width,canvas.height);
+      const data = canvas.toDataURL("image/webp",0.8);
+      if (data.startsWith("data:image/webp;") && data.length<=180000) return data;
+    }
+    throw Error("Could not prepare the demo photo. Try a smaller image or a browser with WebP support.");
+  } finally { bitmap.close(); }
+}
 export function RestaurantSignup() {
+  const steps=["Profile","Location","Menu","Review"];
+  const [step,setStep]=useState(0);
+  const [issue,setIssue]=useState("");
+  const stepTitle=useRef<HTMLHeadingElement>(null);
+  function goTo(next:number){
+    setIssue("");
+    setStep(next);
+    requestAnimationFrame(()=>stepTitle.current?.focus());
+  }
+  const [photoError,setPhotoError]=useState("");
   const navigate = useNavigate(),
     profile = useData<{ profiles: VenueRecord[] }>("/merchant/profile"),
     a = useAction(),
     [name, setName] = useState(""),
+    [food, setFood] = useState("Restaurant"),
     [description, setDescription] = useState(""),
     [area, setArea] = useState("Indiranagar"),
     [address, setAddress] = useState(""),
@@ -448,11 +518,26 @@ export function RestaurantSignup() {
   }, [file]);
   const registered = profile.value?.profiles ?? [];
   async function currentLocation() {
-    const p = await new Promise<GeolocationPosition>((yes, no) =>
-      navigator.geolocation.getCurrentPosition(yes, no, { timeout: 12000 }),
-    );
-    setLat(String(p.coords.latitude));
-    setLon(String(p.coords.longitude));
+    if (!navigator.geolocation) {
+      setLocationMessage("Location unavailable. Use a map link or enter coordinates below.");
+      return;
+    }
+    setLocationMessage("Finding your location…");
+    try {
+      const { coords } = await new Promise<GeolocationPosition>((yes, no) =>
+        navigator.geolocation.getCurrentPosition(yes, no, {
+          enableHighAccuracy: true, maximumAge: 0, timeout: 12000,
+        }),
+      );
+      setLat(String(coords.latitude));
+      setLon(String(coords.longitude));
+      setMapLocation("");
+      setLocationMessage(`Coordinates filled from your device (±${Math.ceil(coords.accuracy)} m). Check the restaurant location before saving.`);
+    } catch (error) {
+      const reason = (error as GeolocationPositionError).code === 1
+        ? "Location permission denied." : "Couldn’t get your location.";
+      setLocationMessage(reason + " Use a map link or enter coordinates below.");
+    }
   }
   function applyMapLocation() {
     const point = parseMapLocation(mapLocation);
@@ -479,13 +564,8 @@ export function RestaurantSignup() {
       </span>
       <h1>Tell us about your <em>restaurant</em></h1>
       <p>Your profile and menu will appear in the customer restaurant guide.</p>
-      {demo && (
-        <p>
-          Local profiles are saved in this demo workspace. Restaurant photo
-          uploads are available on the hosted app.
-        </p>
-      )}
-      <Notice message={profile.error || a.error} />
+
+      <Notice message={profile.error} />
       {registered.length > 0 && (
         <section>
           <h2>Your restaurants</h2>
@@ -507,13 +587,36 @@ export function RestaurantSignup() {
           ))}
         </section>
       )}
+      <ol className="signupSteps" aria-label="Onboarding progress">
+        {steps.map((title,i)=><li key={title} aria-current={step===i?"step":undefined}>
+          <span>{i<step?"✓":i+1}</span>{title}
+        </li>)}
+      </ol>
+      <h2 ref={stepTitle} tabIndex={-1} className="stepTitle">{["Restaurant profile","Location and hours","Build your menu","Review your restaurant"][step]}</h2>
       <form
         className="restaurantForm"
+        onInput={()=>setIssue("")}
         onSubmit={(event) => {
           event.preventDefault();
+          if(a.busy)return;
+          if(step===0){
+            if(name.trim().length<2)return setIssue("Restaurant name must contain at least 2 characters.");
+            if(!description.trim())return setIssue("Add a short restaurant description.");
+            if(!demo&&!file)return setIssue("Choose a restaurant photo.");
+          }
+          if(step===1){
+            if(area.trim().length<2)return setIssue("Neighbourhood must contain at least 2 characters.");
+            if(address.trim().length<4)return setIssue("Street address must contain at least 4 characters. Include the street name.");
+            if(!hours.trim())return setIssue("Enter opening hours, for example 08:00–20:00 or 24h.");
+          }
+          if(step===2){
+            const invalid=menu.findIndex(item=>item.name.trim().length<2);
+            if(invalid>=0)return setIssue("Item "+(invalid+1)+" needs a dish name of at least 2 characters.");
+          }
+          if(step<3)return goTo(step+1);
           a.run(async () => {
             if (!demo && !file) throw Error("Choose a restaurant photo.");
-            if (file && !demo && (
+            if (file && (
               file.size > 5 * 1024 * 1024 ||
               !["image/jpeg", "image/png", "image/webp"].includes(file.type)
             ))
@@ -539,6 +642,7 @@ export function RestaurantSignup() {
             }
             const created = await api<VenueRecord>("/merchant/signup", {
               name,
+              food,
               description,
               area,
               address,
@@ -546,6 +650,7 @@ export function RestaurantSignup() {
               lat: Number(lat),
               lon: Number(lon),
               stepFree,
+              ...(file && demo ? {demoPhoto:await demoCover(file)} : {}),
               ...(imageKey ? { imageKey } : {}),
               menuItems: menu.map((item) => ({
                 ...item,
@@ -557,6 +662,33 @@ export function RestaurantSignup() {
           });
         }}
       >
+        {step===0 && <>
+        <div className="coverEditor">
+          <strong>Restaurant photo {demo && "(optional)"}</strong>
+          <label className="coverSelect">
+            {preview && <img src={preview} alt="Restaurant photo preview" onError={()=>{
+              setFile(undefined);setPhotoError("This photo could not be opened. Choose another image.");
+            }}/>}
+            <span><ImagePlus/> {file?"Replace photo":"Choose photo"}</span>
+            <input type="file" aria-label="Restaurant photo" disabled={a.busy}
+              accept="image/jpeg,image/png,image/webp"
+              onChange={event=>{
+                const next=event.target.files?.[0];
+                event.target.value="";
+                if(!next)return;
+                if(next.size>5*1024*1024 || !["image/jpeg","image/png","image/webp"].includes(next.type)){
+                  setPhotoError("Choose a JPG, PNG or WebP up to 5 MB.");
+                  return;
+                }
+                setPhotoError("");setFile(next);
+              }}/>
+          </label>
+          <small>JPG, PNG or WebP · Up to 5 MB. Landscape photos work best.</small>
+          {demo && <small>Saved in this demo workspace.</small>}
+          {file && <button type="button" disabled={a.busy} onClick={()=>{setFile(undefined);setPhotoError("")}}><Trash2/> Remove photo</button>}
+          <Notice message={photoError}/>
+        </div>
+        <div className="venueBasics">
         <label>
           Restaurant name
           <input
@@ -568,6 +700,12 @@ export function RestaurantSignup() {
           />
         </label>
         <label>
+          Restaurant type
+          <select value={food} onChange={e=>setFood(e.target.value)}>
+            {restaurantTypes.map(type=><option key={type}>{type}</option>)}
+          </select>
+        </label>
+        <label>
           About the restaurant
           <textarea
             required
@@ -576,28 +714,14 @@ export function RestaurantSignup() {
             onChange={(e) => setDescription(e.target.value)}
           />
         </label>
-        {!demo && (
-          <label>
-            Restaurant photo
-            <input
-              required
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              onChange={(e) => setFile(e.target.files?.[0])}
-            />
-          </label>
-        )}
-        {preview && !demo && (
-          <img
-            className="restaurantPreview"
-            src={preview}
-            alt="Restaurant photo preview"
-          />
-        )}
+        </div>
+        </>}
+        {step===1 && <>
         <label>
           Neighbourhood
           <input
             required
+            maxLength={80}
             list="restaurant-neighbourhoods"
             value={area}
             onChange={(e) => setArea(e.target.value)}
@@ -612,6 +736,7 @@ export function RestaurantSignup() {
           <input
             required
             maxLength={200}
+            placeholder="House number and street name"
             value={address}
             onChange={(e) => setAddress(e.target.value)}
           />
@@ -626,6 +751,14 @@ export function RestaurantSignup() {
           />
         </label>
         <label>
+              Location
+        </label>
+        <button type="button" disabled={a.busy} onClick={() => a.run(currentLocation)}>
+          <LocateFixed /> Use my current location
+        </button>
+        <p className="fieldHint">Use this while at the restaurant to fill in latitude and longitude.</p>
+        {locationMessage && <p role="status">{locationMessage}</p>}
+        <label>
           Google Maps link or coordinates
           <input
             value={mapLocation}
@@ -639,10 +772,9 @@ export function RestaurantSignup() {
           center. Shortened links may not include coordinates. You can also type
           them directly in the fields below.
         </p>
-        <button type="button" onClick={applyMapLocation}>
+        <button type="button" disabled={a.busy} onClick={applyMapLocation}>
           Fill coordinates from map
         </button>
-        {locationMessage && <p role="status">{locationMessage}</p>}
         <div className="locationFields">
           <label>
             Latitude
@@ -652,6 +784,7 @@ export function RestaurantSignup() {
               min="-90"
               max="90"
               step="any"
+              readOnly={a.busy}
               value={lat}
               onChange={(e) => setLat(e.target.value)}
             />
@@ -664,14 +797,11 @@ export function RestaurantSignup() {
               min="-180"
               max="180"
               step="any"
+              readOnly={a.busy}
               value={lon}
               onChange={(e) => setLon(e.target.value)}
             />
           </label>
-          <button type="button" onClick={() => a.run(currentLocation)}>
-            <LocateFixed />
-            Use my location
-          </button>
         </div>
         <label className="inlineCheck">
           <input
@@ -681,13 +811,15 @@ export function RestaurantSignup() {
           />{" "}
           Step-free entrance
         </label>
-        <div className="menuEditor">
-          <h2>Menu items</h2>
+        </>}
+        {step===2 && <div className="menuEditor">
+          <p>{menu.length} of 40 dishes · Include a name and price for each dish.</p>
           {menu.map((item, index) => (
             <fieldset className="menuItem" key={index}>
               <legend>Item {index + 1}</legend>
               <button
                 type="button"
+                disabled={menu.length===1}
                 aria-label="Remove menu item"
                 onClick={() =>
                   setMenu((current) =>
@@ -766,45 +898,86 @@ export function RestaurantSignup() {
           ))}
           <button
             type="button"
+            disabled={menu.length>=40}
             onClick={() => setMenu((current) => [...current, blankDish()])}
           >
             <Plus />
             Add menu item
           </button>
+        </div>}
+        {step===3 && <div className="signupReview">
+          {preview && <img src={preview} alt="Restaurant cover"/>}
+          <h3>{name} · {food}</h3>
+          <p>{description}</p>
+          <p>{address}, {area} · {hours}</p>
+          <p>{lat}, {lon} · {stepFree?"Step-free entrance":"Entrance has a step"}</p>
+          <h3>Menu ({menu.length})</h3>
+          {menu.map((item,i)=><div className="row" key={i}><strong>{item.name}</strong><span>₹{Number(item.price).toFixed(2)}</span></div>)}
+        </div>}
+        <Notice message={issue || (step===3?a.error:"")}/>
+        <div className="stepActions">
+          {step>0 && <button type="button" disabled={a.busy} onClick={()=>goTo(step-1)}>Back</button>}
+          <button type="submit" key={step} className="warm" disabled={a.busy}>
+            {step<3?"Continue to "+steps[step+1]:a.busy?"Saving restaurant...":"Create restaurant profile"}
+          </button>
         </div>
-        <button className="warm" disabled={a.busy}>
-          {a.busy ? "Saving restaurant..." : "Create restaurant profile"}
-        </button>
       </form>
     </section>
   );
 }
+function SampleDashboard() {
+  const campaigns = [
+    {goal:"1 km",deal:"5% off",reserved:38,used:32},
+    {goal:"2 km",deal:"7% off",reserved:34,used:29},
+    {goal:"4 km",deal:"10% off",reserved:24,used:15},
+  ];
+  return <section className="sampleDashboard">
+    <div className="sampleIntro">
+      <img src="/art/coffee.jpg" alt=""/>
+      <div>
+        <span className="eyebrow"><Sparkles/> Demo restaurant · Read only</span>
+        <h2>Ember &amp; Oak</h2>
+        <p>Indiranagar · Café</p>
+        <p>Sample figures for today. Your restaurant data stays separate.</p>
+      </div>
+    </div>
+    <div className="metrics">
+      {[["Reservations","96"],["Redemptions","76"],["Conversion","79%"],["Preorders","42"],["Distance walked","158 km"]].map(([label,value])=>
+        <div key={label}><small>{label}</small><strong>{value}</strong></div>)}
+    </div>
+    <div className="sampleColumns">
+      <section className="slab">
+        <h2>Coupon performance</h2>
+        {campaigns.map(c=><div key={c.goal} className="sampleLine">
+          <strong>{c.goal} · {c.deal}</strong>
+          <progress aria-label={c.goal+" redemptions"} max={c.reserved} value={c.used}/>
+          <small>{c.used} redeemed out of {c.reserved} reserved</small>
+        </div>)}
+      </section>
+      <section className="slab">
+        <h2>Kitchen queue</h2>
+        {[["#1042","Cardamom flat white","Ready","2 min"],["#1043","Filter coffee × 2","Preparing","6 min"],["#1044","Coffee and cookie","Placed","12 min"]].map(([id,item,status,eta])=>
+          <div key={id} className="sampleLine">
+            <strong>{id} · {item}</strong>
+            <small>{status} · Walker arrives in {eta}</small>
+          </div>)}
+      </section>
+    </div>
+  </section>
+}
+
 export function Merchant() {
-  const [venue, setVenue] = useState(
-      sessionStorage.getItem("venue") ?? (demo ? "ember" : ""),
-    ),
-    catalog = useData<VenueRecord[]>("/venues"),
-    profiles = useData<{ profiles: VenueRecord[] }>(
-      demo ? null : "/merchant/profile",
-    ),
+  const [venue, setVenue] = useState(sessionStorage.getItem("venue") ?? ""),
+    [showSample,setShowSample] = useState(false),
+    profiles = useData<{ profiles: VenueRecord[] }>("/merchant/profile"),
     page = useLocation().pathname.split("/")[2] ?? "dashboard",
     a = useAction(),
     [copied, setCopied] = useState(false),
     [requested, setRequested] = useState("");
-  const owned = profiles.value?.profiles ?? [],
-    available = demo ? catalog.value ?? venues : owned,
-    activeVenue = demo
-      ? venue
-      : profiles.value
-        ? owned.some((v) => v.id === venue)
-          ? venue
-          : (owned[0]?.id ??
-            (available.some((v) => v.id === venue)
-              ? venue
-              : (available[0]?.id ?? "")))
-        : "",
+  const available = profiles.value?.profiles ?? [],
+    activeVenue = available.find(v=>v.id===venue)?.id ?? available[0]?.id ?? "",
     d = useData<Stats[]>(
-      activeVenue ? "/merchant/dashboard?venue=" + activeVenue : null,
+      activeVenue && !showSample ? "/merchant/dashboard?venue=" + activeVenue : null,
     ),
     rows = d.value ?? [],
     total = rows.reduce((acc, x) => acc + x.reservations, 0),
@@ -822,34 +995,27 @@ export function Merchant() {
     }
   }, [activeVenue, venue]);
   useEffect(() => {
-    if (!activeVenue) return;
-    const timer = setInterval(() => d.reload(), 15000);
-    return () => clearInterval(timer);
-  }, [activeVenue]);
+    if (!activeVenue || showSample || page!=="dashboard") return;
+    let current=true;
+    const timer = setInterval(() => {
+      api<Stats[]>("/merchant/dashboard?venue="+activeVenue)
+        .then(data=>{if(current)d.set(data)})
+        .catch(()=>{if(current)d.reload()});
+    }, 15000);
+    return () => {current=false;clearInterval(timer)};
+  }, [activeVenue,showSample,page]);
   return (
     <>
-      <span className="eyebrow">
-        <Store />
-        RESTAURANT PORTAL
-      </span>
       <span className="eyebrow"><Store/> Restaurant dashboard</span>
-      <h1>{selected?.name ?? "Restaurant dashboard"}</h1>
-      {!demo && profiles.value?.profiles.length === 0 && (
-        <section className="slab">
-          <h2>No restaurant profiles yet</h2>
-          <p>Register your first restaurant to manage its menu and offers.</p>
-          <Link className="btn warm" to="/merchant/signup">
-            Register a restaurant
-          </Link>
-        </section>
-      )}
-      {available.length > 0 && (
-        <div className="filters">
-          <label>
+      <h1>{showSample ? "Demo dashboard" : selected?.name ?? "Restaurant dashboard"}</h1>
+      <Notice message={profiles.error}/>
+      <div className="filters venueSwitcher">
+        {available.length > 0 && <label>
             Manage restaurant
             <select
               value={activeVenue}
               onChange={(e) => {
+                setShowSample(false);
                 setVenue(e.target.value);
                 sessionStorage.setItem("venue", e.target.value);
               }}
@@ -860,8 +1026,11 @@ export function Merchant() {
                 </option>
               ))}
             </select>
-          </label>
-          {demo && (
+          </label>}
+          <button type="button" aria-pressed={showSample} onClick={()=>setShowSample(!showSample)}>
+            <Sparkles/> {showSample ? "Hide demo restaurant" : "Show demo restaurant"}
+          </button>
+          {demo && activeVenue && !showSample && (
             <button
               onClick={() =>
                 a.run(async () => {
@@ -877,7 +1046,13 @@ export function Merchant() {
             </button>
           )}
         </div>
-      )}
+      {showSample ? <SampleDashboard/> : !activeVenue ? (
+        profiles.value ? <section className="slab">
+          <h2>No restaurant profiles yet</h2>
+          <p>Register your first restaurant or explore the demo dashboard above.</p>
+          <Link className="btn warm" to="/merchant/signup">Register a restaurant</Link>
+        </section> : !profiles.error && <div className="skeleton"/>
+      ) : <>
       <div className="chips">
         {[
           ["dashboard", "Overview", BarChart3],
@@ -937,6 +1112,7 @@ export function Merchant() {
         ) : (
           <section className="slab">
             <h2>Campaign performance</h2>
+            <p>All-time activity and current kitchen workload</p>
             <div className="metrics">
               {[
                 ["Reservations", total],
@@ -958,18 +1134,12 @@ export function Merchant() {
                 </div>
               ))}
             </div>
-            {rows.map((o) => (
-              <div className="row" key={o.id}>
-                <b>{o.title}</b>
-                <span>
-                  {o.used} redeemed / {o.reservations} reserved
-                </span>
-                <progress max={Math.max(1, o.reservations)} value={o.used} />
-              </div>
-            ))}
             <button onClick={d.reload}>Refresh analytics</button>
+            <Orders key={activeVenue} venue={activeVenue} overview/>
+            <CouponResults rows={rows}/>
           </section>
         ))}
+      </>}
     </>
   );
 }

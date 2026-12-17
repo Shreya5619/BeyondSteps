@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import {
   venues,
+  restaurantTypes, restaurantType,
   menuForVenue,
   metres,
   type Offer,
@@ -36,7 +37,7 @@ export function Notice({ message }: { message?: string }) {
     </p>
   ) : null;
 }
-function PreorderPicker({
+export function PreorderPicker({
   menu,
   quantities,
   setQuantities,
@@ -45,19 +46,41 @@ function PreorderPicker({
   quantities: Record<string, number>;
   setQuantities: (value: Record<string, number>) => void;
 }) {
+  const [query,search]=useState(""), [diet,filter]=useState(""), [sort,order]=useState(""),
+    [limit,show]=useState(8), [selectedOnly,toggle]=useState(false);
+  const diets=[...new Set(menu.flatMap(item=>item.diet))];
+  const picked=menu.filter(item=>quantities[item.id]>0);
+  const count=picked.reduce((n,item)=>n+quantities[item.id],0);
+  const subtotal=picked.reduce((n,item)=>n+item.price*quantities[item.id],0);
+  const results=(selectedOnly?picked:menu).filter(item=>
+    (!diet||item.diet.some(tag=>tag===diet)) &&
+    [item.name,item.description,...item.diet].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+  if(sort)results.sort((a,b)=>sort==="low"?a.price-b.price:b.price-a.price);
+  function reset(){search("");filter("");toggle(false);show(8)}
   return (
-    <section className="menuList">
-      <h2>Preorder dishes</h2>
-      <p>Select quantities for the dishes you want ready when you arrive.</p>
-      {menu.map((item) => {
+    <section className="dishPicker">
+      <div className="dishTools">
+        <label><Search/><input type="search" aria-label="Search dishes" placeholder="Search dishes or ingredients" value={query}
+          onChange={e=>{search(e.target.value);show(8)}}/></label>
+        <select aria-label="Sort dishes" value={sort} onChange={e=>order(e.target.value)}>
+          <option value="">Menu order</option><option value="low">Lowest price</option><option value="high">Highest price</option>
+        </select>
+      </div>
+      <div className="chips">
+        {["",...diets].map(tag=><button key={tag} type="button" aria-pressed={diet===tag}
+          onClick={()=>{filter(tag);show(8)}}>{tag||"All diets"}</button>)}
+        <button type="button" aria-pressed={selectedOnly} onClick={()=>toggle(!selectedOnly)}>Selected ({picked.length})</button>
+      </div>
+      <small role="status">{results.length} of {menu.length} dishes</small>
+      {!results.length && <p>No dishes match. <button type="button" onClick={reset}>Clear filters</button></p>}
+      {results.slice(0,limit).map((item) => {
         const quantity = quantities[item.id] ?? 0;
         return (
-          <article className="row" key={item.id}>
+          <article className="row" data-picked={quantity>0} key={item.id}>
             <div>
-              <b>{item.name}</b>
+              <b>{item.name}</b> <strong>₹{item.price}</strong>
               <p>{item.description}</p>
               <small>
-                ₹{item.price.toFixed(2)} ·{" "}
                 {item.diet.join(", ") || "Dietary tags not specified"} ·
                 Allergens: {item.allergens || "Not listed"}
               </small>
@@ -79,6 +102,7 @@ function PreorderPicker({
               <strong>{quantity}</strong>
               <button
                 type="button"
+                disabled={quantity>=20 || (!quantity && picked.length>=20)}
                 aria-label={"Increase " + item.name}
                 onClick={() =>
                   setQuantities({
@@ -93,6 +117,12 @@ function PreorderPicker({
           </article>
         );
       })}
+      {results.length>limit && <button type="button" onClick={()=>show(limit+8)}>Show more dishes</button>}
+      {picked.length>=20 && <p>Maximum of 20 different dishes per order.</p>}
+      {!!count && <div className="basket" role="status">
+        <b>{count} {count===1?"item":"items"} · ₹{subtotal.toFixed(2)} before discount</b>
+        <button type="button" onClick={()=>{reset();toggle(true)}}>Review items</button>
+      </div>}
     </section>
   );
 }
@@ -123,7 +153,7 @@ export function Card({ v, o }: { v: VenueRecord; o: Offer }) {
         </Link>
         <span className="deal">
           <Ticket size={14} />
-          {o.deal}
+          {o.discountPercent > 0 ? `Up to ${o.discountPercent}% off` : o.deal}
         </span>
         <button
           className={"heart " + (saved ? "selected" : "")}
@@ -139,7 +169,7 @@ export function Card({ v, o }: { v: VenueRecord; o: Offer }) {
       </div>
       <Link className="cardBody" to={"/venue/" + v.id}>
         <small>
-          {v.food.toUpperCase()} <i /> {v.area}
+          {restaurantType(v.food).toUpperCase()} <i /> {v.area}
         </small>
         <h3>
           {v.name}
@@ -147,7 +177,7 @@ export function Card({ v, o }: { v: VenueRecord; o: Offer }) {
         </h3>
         <p>{o.title}</p>
         <small>
-          {v.rating ? `${v.rating} stars` : "New restaurant"} ·{" "}
+          {v.rating ? `★ ${v.rating}` : "New restaurant"} ·{" "}
           {(metres(v, origin()) / 1000).toFixed(1)} km · {v.diet.join(", ")}
         </small>
       </Link>
@@ -271,18 +301,23 @@ export function Explore() {
   const { value: offers, error } = useData<Offer[]>("/offers");
   const c = useData("/conditions?area=" + encodeURIComponent(area));
   const catalog = useData<VenueRecord[]>("/venues");
+  const bestOffers = new Map<string,Offer>();
+  for(const offer of offers ?? []){
+    const best=bestOffers.get(offer.venue);
+    if(!best || offer.discountPercent > best.discountPercent) bestOffers.set(offer.venue,offer);
+  }
   const items = (catalog.value ?? [])
     .filter(
       (v) =>
         (diet === "All diets" || v.diet.includes(diet)) &&
         (area === "All neighbourhoods" || v.area === area) &&
-        (food === "All" || food === v.food) &&
+        (food === "All" || food === restaurantType(v.food)) &&
         (!step || v.stepFree) &&
         (!saved || localStorage.getItem("saved:" + v.id) === "yes") &&
-        (v.name + " " + v.special + " " + v.food)
-          .toLowerCase()
-          .includes(query.toLowerCase()) &&
-        offers?.some((o) => o.venue === v.id),
+        (v.name + " " + v.special + " " + v.food + " " + restaurantType(v.food))
+          .toLowerCase().replaceAll("é","e")
+          .includes(query.toLowerCase().replaceAll("é","e")) &&
+        bestOffers.has(v.id),
     )
     .sort((a, b) =>
       sort === "Rating" ? b.rating - a.rating : metres(a, loc) - metres(b, loc),
@@ -363,8 +398,9 @@ export function Explore() {
             ))}
           </select>
         </label>
-        {["All", "Coffee", "Bakery", "Kitchen", "Restaurant"].map((x) => (
+        {["All", ...restaurantTypes].map((x) => (
           <button
+            aria-pressed={food === x}
             className={food === x ? "active" : ""}
             key={x}
             onClick={() => setFood(x)}
@@ -402,7 +438,7 @@ export function Explore() {
       )}
       <div className="cards">
         {items.map((v) => (
-          <Card key={v.id} v={v} o={offers!.find((o) => o.venue === v.id)!} />
+          <Card key={v.id} v={v} o={bestOffers.get(v.id)!} />
         ))}
       </div>
       {offers && !items.length && (
@@ -423,8 +459,7 @@ export function Detail() {
     [preview, setPreview] = useState<any>(),
     [error, setError] = useState(""),
     [selected, select] = useState(""),
-    [mode, setMode] = useState("walk"),
-    [preorder, setPreorder] = useState(false),
+    mode = "walk",
     [share, setShare] = useState(false),
     [quantities, setQuantities] = useState<Record<string, number>>({});
   React.useEffect(() => {
@@ -470,14 +505,14 @@ export function Detail() {
   const menu = menuForVenue(v);
   return (
     <>
-      <Link to="/explore">Back to restaurants</Link>
-      <div className="detail">
-        <div>
+      <Link className="textLink" to="/explore">← Back to restaurants</Link>
+      <div className="venueIntro">
           <Photo v={v} />
+          <div><span className="eyebrow"><Utensils/> {restaurantType(v.food)} · {v.area}</span>
           <h1>{v.name}</h1>
           <p>{v.description}</p>
           <p>
-            {v.address} · {v.area}
+            <MapPin/> {v.address}
           </p>
           <p>
             {v.hours ?? "08:00-20:00"} ·{" "}
@@ -494,39 +529,28 @@ export function Detail() {
               ? "From your selected location"
               : "From the sample Indiranagar starting point"}
           </p>
-          <button onClick={() => a.run(async () => setFrom(await locate()))}>
-            Use my location
-          </button>
+          </div>
+      </div>
+      <div className="detail venueMenu">
+        <div>
+          <span className="eyebrow">Optional preorder</span>
+          <h2>On the menu</h2>
+          <a className="textLink" href="#coupons">Jump to coupons ↓</a>
+          <p>Buy a coupon to save your dishes. Your order goes to the kitchen when you start your walk.</p>
           <PreorderPicker
             menu={menu}
             quantities={quantities}
             setQuantities={setQuantities}
           />
-          {v.menuItems && v.menuItems.length > 0 && (
-            <section className="menuList">
-              <h2>Menu</h2>
-              {v.menuItems.map((item) => (
-                <article className="row" key={item.id}>
-                  <div>
-                    <b>{item.name}</b>
-                    <p>{item.description}</p>
-                    <small>
-                      ₹{item.price.toFixed(2)} ·{" "}
-                      {item.diet.join(", ") || "Dietary tags not specified"} ·
-                      Allergens: {item.allergens || "Not listed"}
-                    </small>
-                  </div>
-                </article>
-              ))}
-            </section>
-          )}
+    
         </div>
-        <section>
+        <section id="coupons">
+          <span className="eyebrow"><Ticket/> Walking rewards</span>
           <h2>Choose a coupon</h2>
-          <p>Walk the route to unlock this coupon.</p>
-          <p>Longer walks add a detour to reach the selected distance.</p>
+
+          <p>Choose your walking goal. Longer routes may include a detour.</p>
           {displayOptions.map((o) => (
-            <label className="row" key={o.id}>
+            <label className="couponChoice" key={o.id}>
               <input
                 type="radio"
                 name="coupon"
@@ -534,34 +558,24 @@ export function Detail() {
                 checked={offer?.id === o.id}
                 onChange={() => select(o.id)}
               />
-              <span>
-                {o.targetKm} km · {o.deal} · {o.remaining} left today{" "}
-                {o === recommended
-                  ? " · Recommended"
-                  : !eligible(o) && preview
-                    ? " · Walking route exceeds this tier or is unavailable"
-                    : ""}
+              <strong className="offerStamp">{o.deal}</strong>
+              <span className="goal">
+                <b><Footprints/> {o.targetKm} km walk</b>
+                <small>{o.remaining} left today</small>
+                {o === recommended && <em>Recommended</em>}
+                {!eligible(o) && preview && <small>Route exceeds this distance</small>}
               </span>
             </label>
           ))}
           {offer && (
             <>
-              <p>{offer.terms}</p>
-              <p>
+              <details className="couponTerms"><summary>Coupon terms</summary><p>{offer.terms.replace(" Counter pickup remains available as an accessible alternative.","")}</p></details>
+              <p className="validity">
                 Valid until{" "}
                 {new Date(
                   Math.min(Date.now() + 7200000, offer.end),
-                ).toLocaleTimeString()}{" "}
-                if reserved now.
+                ).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})} if bought now.
               </p>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={preorder}
-                  onChange={(e) => setPreorder(e.target.checked)}
-                />{" "}
-                Preorder {v.special}
-              </label>
               {mode === "walk" && (
                 <label>
                   <input
@@ -589,7 +603,7 @@ export function Detail() {
                       {
                         offer: offer.id,
                         mode,
-                        preorder,
+                        preorder: preorderItems.length>0,
                         preorderItems,
                         share: share && mode === "walk",
                       },

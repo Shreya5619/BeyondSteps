@@ -1,3 +1,5 @@
+export const restaurantTypes = ["Restaurant","Café","Bakery","Kitchen","Quick bites","Dessert shop","Juice bar"] as const
+export const restaurantType = (food:string) => food === "Coffee" ? "Café" : food
 export const venues = [
   {id:'ember',rating:4.6,diet:['Vegetarian', 'Gluten-free'],name:'Ember & Oak',area:'Indiranagar',food:'Coffee',special:'Cardamom flat white',deal:'20% off',address:'12, sample 12th Main',lat:12.9717,lon:77.6412,stepFree:true,art:'coffee',allergens:'Milk'},
   {id:'crumb',rating:4.8,diet:['Vegetarian'],name:'The Morning Crumb',area:'Indiranagar',food:'Bakery',special:'Brown butter croissant',deal:'15% off',address:'38, sample 100 Feet Road',lat:12.9754,lon:77.6405,stepFree:true,art:'bakery',allergens:'Wheat, milk'},

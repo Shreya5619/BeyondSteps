@@ -1,0 +1,80 @@
+.walletGrid {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));
+  gap:20px;
+  margin:26px 0;
+}
+.walletPass, .venueMenu #coupons .couponChoice {
+  display:grid;
+  grid-template-columns:clamp(88px,9vw,132px) minmax(0,1fr) auto;
+  align-items:center;
+  gap:16px;
+  border:1px solid var(--edge);
+  border-radius:18px;
+  background:var(--panel);
+  color:var(--fg);
+  overflow:hidden;
+  overflow-wrap:anywhere;
+  padding-right:16px;
+  cursor:pointer;
+  transition:border-color .16s,box-shadow .16s;
+}
+.walletPass {max-width:640px}
+.walletPass:hover, #coupons .couponChoice:hover {border-color:var(--green);box-shadow:0 5px 15px #113e3212}
+.offerStamp {
+  display:grid;
+  place-items:center;
+  align-self:stretch;
+  text-align:center;
+  background:var(--highlight);
+  color:var(--fg);
+  border-right:2px dashed var(--edge);
+  padding:14px 8px;
+  font: bold clamp(22px,2.2vw,32px)/1.08 Georgia,serif;
+  letter-spacing:-.035em;
+  mask:radial-gradient(circle at left center,transparent 7px,black 8px);
+}
+#coupons .couponChoice input {grid-column:3;grid-row:1;margin:0}
+#coupons .couponChoice .goal {display:grid;gap:4px;padding:16px 0}
+.goal b {font-size:16px}
+.goal small,.walletPass small {font-size:13px;color:var(--muted)}
+.goal em,.walletPass .passState {
+  font:750 11px/1.4 "Inter Variable",sans-serif;
+  letter-spacing:.035em;
+  color:var(--orange);
+}
+.walletPass .passState {text-transform:uppercase}
+.venueMenu #coupons .couponChoice:has(:checked) {
+  background:var(--panel2);
+  border-color:var(--green);
+  box-shadow:inset 0 0 0 1px var(--green);
+}
+.couponChoice:has(:checked) .offerStamp,
+.walletPass:is([data-state=active],[data-state=reserved]) .offerStamp,
+.passHead {
+  background:#123f32;
+  color:#fff9ec;
+}
+.walletPass[data-state=available] .offerStamp {background:#bf4216;color:white}
+.walletPass:is([data-state=expired],[data-state=cancelled]) .offerStamp {background:var(--panel2);color:var(--muted)}
+.walletPass>div {padding:20px 0}
+.walletPass h3 {margin:6px 0;font-size:21px}
+.walletPass p {margin:10px 0 4px}
+.walletPass progress {display:block;width:100%;margin:8px 0}
+.walletPass>svg,.goal svg,.rewardPass p svg {color:var(--orange)}
+.couponTerms {padding:12px 0;border-block:1px dashed var(--edge);margin-top:18px}
+.couponTerms summary {cursor:pointer;font-weight:650;font-size:14px}
+.validity {font-size:14px}
+.wrap .ticket.rewardPass {border-top:0;padding:0 20px 26px;overflow:hidden;overflow-wrap:anywhere}
+.passHead {margin:0 -20px 20px;padding:26px 18px;border-bottom:3px dashed #f9e9c7}
+.passHead h2 {font:bold 52px/1.1 Georgia,serif;color:#ffce81;margin:10px 0}
+@media(max-width:480px){
+  .walletPass,.venueMenu #coupons .couponChoice {
+    grid-template-columns:76px minmax(0,1fr) auto;
+    gap:9px;
+    padding-right:10px;
+  }
+  .venueMenu #coupons {padding:16px}
+  .goal b {font-size:14px}
+  .offerStamp {font-size:21px}
+}
