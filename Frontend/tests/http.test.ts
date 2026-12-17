@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto'
 import {dispatch} from '../services/api/http'
 import {LocalStore} from '../services/api/store'
 import {Engine,hash} from '../services/api/engine'
-import {redeem,registerRestaurant} from '../services/api/merchant'
+import {redeem,registerRestaurant,restaurantProfiles} from '../services/api/merchant'
 test('demo headers cannot authenticate live calls or access another workspace',async()=>{const db=new LocalStore(),room=randomUUID()
  const req=(path:string,body?:any,other:string=room,actor?:string)=>dispatch(db,{path,actor,method:body?'POST':'GET',body:JSON.stringify(body),headers:{'x-demo-room':other,'x-demo-role':'merchant','idempotency-key':randomUUID()}})
  assert.equal((await req('/live/wallet')).statusCode,401);assert.equal((await req('/live/merchant/dashboard',undefined,room,'visitor')).statusCode,422)
@@ -13,13 +13,27 @@ test('demo headers cannot authenticate live calls or access another workspace',a
  assert.equal((await req('/demo/journeys', {offer:'ember-1km',mode:'counter'},'bad')).statusCode,400)
 })
 test('CORS preflight does not require authentication or demo workspace headers',async()=>{for(const path of ['/demo/offers','/live/merchant/profile']){const response=await dispatch(new LocalStore(),{path,method:'OPTIONS',headers:{}});assert.equal(response.statusCode,204)}})
-test('restaurant signup stores the profile, menu, owner membership and initial offers',async()=>{const db=new LocalStore(),user='restaurant-owner',e=new Engine(db,'live:restaurant-test',user),photo=`restaurants/${hash(user).slice(0,32)}/${randomUUID()}.png`
+test('restaurant signup supports multiple profiles per owner and lists all owned restaurants',async()=>{const db=new LocalStore(),user='restaurant-owner',e=new Engine(db,'live:restaurant-test',user),photo=`restaurants/${hash(user).slice(0,32)}/${randomUUID()}.png`
  const profile=await registerRestaurant(e,{name:'Garden Table',description:'Seasonal plant-forward plates',area:'Indiranagar',address:'12 Sample Road',hours:'08:00-20:00',lat:12.9717,lon:77.6412,stepFree:true,imageKey:photo,menuItems:[{name:'Herb Bowl',description:'Greens and grains',price:280,diet:['Vegan','Gluten-free'],allergens:''}]})
  assert.equal((await db.get('catalog#venues',profile.id))?.data.name,'Garden Table')
  assert.equal((await db.get('catalog#venues',profile.id))?.data.menuItems[0].diet.join(','),'Vegan,Gluten-free')
  assert.equal((await db.get('members#'+profile.id,user))?.data.approved,true)
  assert.ok((await e.offers()).some(offer=>offer.venue===profile.id))
- await assert.rejects(registerRestaurant(e,{name:'Another Place',description:'Description',area:'Indiranagar',address:'12 Sample Road',hours:'08:00-20:00',lat:12.9717,lon:77.6412,stepFree:true,imageKey:photo,menuItems:[{name:'Green Bowl',description:'',price:100,diet:[],allergens:''}]}))
+ assert.equal(await db.commit([{pk:'merchant#'+user,sk:'profile',before:0,data:{venue:profile.id}}]),true)
+ const another=await registerRestaurant(e,{name:'Another Place',description:'Description',area:'Koramangala',address:'15 Sample Road',hours:'08:00-20:00',lat:12.9717,lon:77.6412,stepFree:true,imageKey:photo,menuItems:[{name:'Green Bowl',description:'',price:100,diet:[],allergens:''}]})
+ assert.notEqual(another.id,profile.id);assert.equal((await db.get('members#'+another.id,user))?.data.approved,true)
+ const listed=await restaurantProfiles(e);assert.deepEqual(listed.map(v=>v.id).sort(),[profile.id,another.id].sort())
+})
+test('local demo restaurant signup saves a profile and exposes it to customers without photo storage',async()=>{const db=new LocalStore(),room=randomUUID(),headers={'x-demo-room':room,'x-demo-role':'merchant'}
+ const body={name:'Local Test Kitchen',description:'Local preview restaurant',area:'Indiranagar',address:'12 Sample Road',hours:'08:00-20:00',lat:12.9717,lon:77.6412,stepFree:true,menuItems:[{name:'Herb Bowl',description:'Greens and grains',price:280,diet:['Vegan'],allergens:''}]}
+ const signup=await dispatch(db,{path:'/demo/merchant/signup',method:'POST',headers,body:JSON.stringify(body)})
+ assert.equal(signup.statusCode,200,signup.body);const profile=JSON.parse(signup.body)
+ const owner=await dispatch(db,{path:'/demo/merchant/profile',method:'GET',headers})
+ assert.equal(owner.statusCode,200);assert.deepEqual(JSON.parse(owner.body).profiles.map((v:{id:string})=>v.id),[profile.id])
+ const venuesResponse=await dispatch(db,{path:'/demo/venues',method:'GET',headers})
+ assert.ok(JSON.parse(venuesResponse.body).some((v:{id:string})=>v.id===profile.id))
+ const offers=await dispatch(db,{path:'/demo/offers',method:'GET',headers})
+ assert.ok(JSON.parse(offers.body).some((offer:{venue:string})=>offer.venue===profile.id))
 })
 test('clock expiry, poor fixes, duplicate samples, rotation and release of unused rewards',async()=>{const db=new LocalStore();let now=Date.now();const visitor=new Engine(db,'demo:test','guest',()=>now),merchant=new Engine(db,'demo:test','counter',()=>now)
  const id=await visitor.reserve('ember-1km','walk','r');await visitor.change(id,'start',{});const good={lat:12.9717,lon:77.6412,time:now,accuracy:8}

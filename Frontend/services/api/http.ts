@@ -1,13 +1,13 @@
 import {z} from 'zod'
 import {randomUUID} from 'node:crypto'
 import {Engine,Problem,customerView,hash,fail,fixSchema,write} from './engine'
-import {member,publish,redeem,dashboard,venueId,registerRestaurant,restaurantProfile} from './merchant'
+import {member,publish,redeem,dashboard,venueId,registerRestaurant,restaurantProfiles} from './merchant'
 import {conditions,route} from './providers'
-import {venues,type VenueRecord} from '../../packages/contracts/catalog'
+import {venues,menuForVenue,type VenueRecord} from '../../packages/contracts/catalog'
 import {CloudStore,type Store} from './store'
 import {signedPhotoUrl,uploadRestaurantPhoto} from './photos'
 export type RequestInfo={path:string,method:string,headers:Record<string,string|undefined>,body?:string,actor?:string,query?:Record<string,string|undefined>}
-async function presentVenue(v:VenueRecord){return v.imageKey?{...v,imageUrl:await signedPhotoUrl(v.imageKey)}:v}
+async function presentVenue(v:VenueRecord){const withMenu={...v,menuItems:menuForVenue(v)};return v.imageKey?{...withMenu,imageUrl:await signedPhotoUrl(v.imageKey)}:withMenu}
 export async function dispatch(db:Store,req:RequestInfo){const requestId=randomUUID()
  try{if(req.method==='OPTIONS')return {statusCode:204,body:''}
  const [,scope,...parts]=req.path.split('/');const path='/'+parts.join('/'),demo=scope==='demo'
@@ -24,7 +24,7 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  else if(path==='/offers'&&method==='GET')result=(await e.offers()).filter(o=>o.status==='active'&&o.end>e.now()&&o.start<=e.now()&&o.remaining>0)
  else if(path==='/conditions'&&method==='GET')result=await conditions(e,q.area??'Indiranagar')
  else if(path==='/routes/preview'&&method==='POST')result=await route(e,venueId.parse(input.venue),fixSchema.pick({lat:true,lon:true}).parse(input.from),z.number().min(1).max(4).optional().parse(input.targetKm))
- else if(path==='/journeys'&&method==='POST')result={id:await e.reserve(z.string().max(80).parse(input.offer),z.enum(['walk','counter']).parse(input.mode),z.string().uuid().parse(req.headers['idempotency-key']),z.object({preorder:z.boolean().optional(),share:z.boolean().optional()}).parse(input))}
+ else if(path==='/journeys'&&method==='POST')result={id:await e.reserve(z.string().max(80).parse(input.offer),z.enum(['walk','counter']).parse(input.mode),z.string().uuid().parse(req.headers['idempotency-key']),z.object({preorder:z.boolean().optional(),share:z.boolean().optional(),preorderItems:z.array(z.object({id:z.string().max(100),quantity:z.number().int().min(1).max(20)})).max(20).optional()}).parse(input))}
  else if(pieces[1]==='journeys'&&id){await e.owned(id);await e.expire(id)
  if(method==='GET'&&!action)result=customerView((await e.owned(id)).data)
  else if(method==='POST'&&action==='cancel'){await e.release(id,'cancelled');result={ok:true}}
@@ -42,10 +42,10 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  }
  else if(path==='/merchant/photo'&&method==='POST'){if(demo)fail(401,'SIGN_IN','Sign in as a restaurant to upload an image.');result=await uploadRestaurantPhoto(actor,input)}
  else if(path==='/merchant/signup'&&method==='POST')result=await registerRestaurant(e,input)
- else if(path==='/merchant/profile'&&method==='GET'){const profile=await restaurantProfile(e);result={profile:profile?await presentVenue(profile):null}}
+ else if(path==='/merchant/profile'&&method==='GET'){result={profiles:await Promise.all((await restaurantProfiles(e)).map(presentVenue))}}
  else if(pieces[1]==='merchant'){const venue=venueId.parse(input.venue??q.venue);await member(e,venue)
  if(path==='/merchant/dashboard'&&method==='GET')result=await dashboard(e,venue)
- else if(path==='/merchant/orders'&&method==='GET'){const refs=await db.list(e.key('visits#'+venue));const list=await Promise.all(refs.map(async r=>{await e.expire(r.sk);return (await e.raw(r.sk)).data}));result=list.filter(j=>j.order||j.share&&j.state==='active').sort((a,b)=>b.created-a.created).map(j=>({id:j.id,order:j.order,state:j.state,location:j.share&&j.state==='active'&&j.last?{lat:j.last.lat,lon:j.last.lon,time:j.last.time}:null}))}
+ else if(path==='/merchant/orders'&&method==='GET'){const refs=await db.list(e.key('visits#'+venue));const list=await Promise.all(refs.map(async r=>{await e.expire(r.sk);return (await e.raw(r.sk)).data}));result=await Promise.all(list.filter(j=>j.order||j.share&&j.state==='active').sort((a,b)=>b.created-a.created).map(async j=>{const location=j.share&&j.state==='active'&&j.last?{lat:j.last.lat,lon:j.last.lon,time:j.last.time}:null;const progress=location?await route(e,venue,{lat:location.lat,lon:location.lon}):null;return {id:j.id,order:j.order,state:j.state,location,route:progress,etaMinutes:progress?Math.max(1,Math.ceil(progress.distance/80)):null}}))}
  else if(path==='/merchant/orders'&&method==='POST'){const status=z.enum(['Preparing','Ready','Collected']).parse(input.status);result=await e.atomic(async()=>{const r=await e.raw(z.string().uuid().parse(input.id)),j=r.data;if(j.venue!==venue||!j.order)fail(404,'ORDER','Order unavailable.');if(['cancelled','expired'].includes(j.state)||j.expires<=e.now()&&j.state!=='used')fail(409,'CLOSED','Order closed.');if(j.order.status===status)return [true,[]];if(({Preparing:'Placed',Ready:'Preparing',Collected:'Ready'})[status]!==j.order.status)fail(409,'STATUS','Refresh the order before updating.');return [true,[write(r.pk,r.sk,r,{...j,order:{...j.order,status}})]]})}
  else if(path==='/merchant/offers'&&method==='POST')result=await publish(e,input)
  else if(path==='/merchant/offers/archive'&&method==='POST'){

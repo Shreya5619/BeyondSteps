@@ -1,4 +1,28 @@
 import {test,expect} from '@playwright/test'
+test('localhost customer sign-in and signup use the local demo workspace',async({page})=>{
+ await page.goto('/')
+ const customers=page.locator('.accountChoices section').first()
+ await customers.getByRole('button',{name:'Sign in'}).click()
+ await expect(page).toHaveURL(/\/explore$/)
+ await expect(page.getByText('Demo mode')).toBeVisible()
+ await page.goto('/')
+ await page.locator('.accountChoices section').first().getByRole('button',{name:'Create account'}).click()
+ await expect(page).toHaveURL(/\/explore$/)
+ await expect(page.getByText('Demo mode')).toBeVisible()
+})
+test('localhost restaurant signup creates a restaurant in the demo workspace',async({page})=>{
+ await page.goto('/')
+ await page.locator('.accountChoices section').nth(1).getByRole('button',{name:'Sign up your restaurant'}).click()
+ await expect(page).toHaveURL(/\/merchant\/signup$/)
+ await page.getByLabel('Restaurant name').fill('Local Browser Kitchen')
+ await page.getByLabel('About the restaurant').fill('A restaurant created in the local demo.')
+ await page.getByLabel('Street address').fill('12 Sample Road')
+ await page.getByLabel('Item name').fill('Garden Bowl')
+ await page.getByLabel('Price (INR)').fill('280')
+ await page.getByRole('button',{name:'Create restaurant profile'}).click()
+ await expect(page).toHaveURL(/\/merchant\/dashboard$/)
+ await expect(page.getByRole('heading',{name:'Local Browser Kitchen'})).toBeVisible()
+})
 test('visitor and independent merchant redeem once',async({page,browser,baseURL})=>{
  await page.goto('/');await expect(page.getByRole('heading',{name:'Good food, better walks.'})).toBeVisible()
  await page.getByRole('link',{name:'Explore the demo'}).click();await page.getByRole('button',{name:'Enter demo guide'}).click()

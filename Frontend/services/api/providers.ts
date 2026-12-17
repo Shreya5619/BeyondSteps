@@ -18,8 +18,9 @@ export async function route(e:Engine,venue:string,from:{lat:number,lon:number},t
   if(simulated){const distance=points.slice(1).reduce((sum,p,i)=>sum+metres({lon:p[0],lat:p[1]},{lon:points[i][0],lat:points[i][1]}),0);return {distance,line:points,source:'Simulated route'}}
   const response=await new GeoRoutesClient({}).send(new CalculateRoutesCommand({Origin:origin,Destination:destination,Waypoints:via?[{Position:via}]:undefined,TravelMode:'Pedestrian',LegGeometryFormat:'Simple',LegAdditionalFeatures:['Summary']}))
   const legs=response.Routes?.[0]?.Legs
-  if(!legs?.length||legs.some(l=>!l.Geometry?.LineString||l.PedestrianLegDetails?.Summary?.Overview?.Distance===undefined))throw Error('Missing walking route')
-  return {distance:legs.reduce((n,l)=>n+l.PedestrianLegDetails!.Summary!.Overview!.Distance!,0),line:legs.flatMap(l=>l.Geometry!.LineString!),source:'Amazon Location pedestrian route'}
+  if(!legs?.length||legs.some(l=>!l.Geometry?.LineString||l.Geometry.LineString.length<2||l.PedestrianLegDetails?.Summary?.Overview?.Distance===undefined))throw Error('Missing walking route geometry')
+  const line=legs.flatMap(l=>l.Geometry!.LineString!)
+  return {distance:legs.reduce((n,l)=>n+l.PedestrianLegDetails!.Summary!.Overview!.Distance!,0),line,source:'Amazon Location pedestrian route'}
  }
  try{let best=await calculate();const target=(targetKm??0)*1000
   if(target>best.distance){

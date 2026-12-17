@@ -17,8 +17,8 @@ export async function api<T=any>(path:string,body?:unknown,requestId?:string):Pr
  const r=await fetch((config?.api??'/api')+'/'+(demo?'demo':'live')+path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body)})
  if(!r.ok){const error=await r.json().catch(()=>({}));throw Error(error.message??'Service unavailable. Try again.')}return r.json()
 }
-export function useData<T=any>(path:string){const [value,set]=useState<T>(),[error,setError]=useState(''),[version,bump]=useState(0)
+export function useData<T=any>(path:string|null){const [value,set]=useState<T>(),[error,setError]=useState(''),[version,bump]=useState(0)
  const reload=useCallback(()=>bump(n=>n+1),[])
- useEffect(()=>{let current=true;set(undefined);setError('');api<T>(path).then(x=>{if(current)set(x)}).catch(e=>{if(current)setError(e.message)});return()=>{current=false}},[path,version]);return {value,error,reload,set}}
+ useEffect(()=>{let current=true;set(undefined);setError('');if(!path)return()=>{current=false};api<T>(path).then(x=>{if(current)set(x)}).catch(e=>{if(current)setError(e.message)});return()=>{current=false}},[path,version]);return {value,error,reload,set}}
 export function useAction(){const [busy,setBusy]=useState(false),[error,setError]=useState('');async function run(fn:()=>Promise<void>){setBusy(true);setError('');try{await fn()}catch(e){setError((e as Error).message)}finally{setBusy(false)}}return {busy,error,run}}
 

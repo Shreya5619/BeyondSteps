@@ -1,10 +1,11 @@
 import {randomUUID,randomBytes,createHash} from 'node:crypto'
 import {z} from 'zod'
-import {venues,initialOffers,metres,type Fix,type Offer,type VenueRecord} from '../../packages/contracts/catalog'
+import {venues,initialOffers,menuForVenue,metres,type Fix,type Offer,type VenueRecord} from '../../packages/contracts/catalog'
 import type {Row,Store,Change} from './store'
 export class Problem extends Error {constructor(public status:number,public code:string,message:string){super(message)}}
 export function fail(status:number,code:string,message:string):never {throw new Problem(status,code,message)}
-export type Journey={id:string,user:string,offer:string,venue:string,title:string,deal:string,terms:string,targetKm:number,mode:'walk'|'counter',state:'reserved'|'active'|'available'|'used'|'cancelled'|'expired',created:number,expires:number,end:number,distance:number,order?:{item:string,status:"Placed"|"Preparing"|"Ready"|"Collected"},share?:boolean,inventoryDay?:string,last?:Fix,hash?:string,tokenEnd?:number}
+export type OrderItem={id:string,name:string,price:number,quantity:number}
+export type Journey={id:string,user:string,offer:string,venue:string,title:string,deal:string,terms:string,targetKm:number,mode:'walk'|'counter',state:'reserved'|'active'|'available'|'used'|'cancelled'|'expired',created:number,expires:number,end:number,distance:number,distanceLeft?:number,routeVerified?:boolean,order?:{items:OrderItem[],status:"Placed"|"Preparing"|"Ready"|"Collected"},share?:boolean,inventoryDay?:string,last?:Fix,hash?:string,tokenEnd?:number}
 export const fixSchema=z.object({lat:z.number().min(-90).max(90),lon:z.number().min(-180).max(180),accuracy:z.number().positive().max(10000),time:z.number().int().positive()})
 export const hash=(s:string)=>createHash('sha256').update(s).digest('hex')
 export const write=(pk:string,sk:string,row:Row|undefined,data?:unknown):Change=>({pk,sk,before:row?.version??0,data})
@@ -15,8 +16,9 @@ export class Engine{
  daily(o:Offer):Offer{return o.inventoryDay&&o.inventoryDay!==this.day()?{...o,inventoryDay:this.day(),remaining:o.capacity}:o}
  async offers():Promise<Offer[]>{const [catalog,records]=await Promise.all([this.db.list('catalog#venues'),this.db.list(this.key('offers'))]);const profiles=[...venues,...catalog.map(r=>r.data as VenueRecord)];const all=new Map<string,Offer>(profiles.flatMap(v=>initialOffers(v)).map(o=>[o.id,o]));for(const r of records)all.set(r.sk,this.daily(r.data));return [...all.values()]}
  async offer(id:string){const row=await this.db.get(this.key('offers'),id);const data:Offer|undefined=row?this.daily(row.data):(await this.offers()).find(o=>o.id===id);if(!data)fail(404,'NO_OFFER','Offer not found.');return {row,data}}
+ async venue(id:string){return venues.find(v=>v.id===id)??(await this.db.get('catalog#venues',id))?.data as VenueRecord|undefined}
  async atomic<T>(fn:()=>Promise<[T,Change[]]>){for(let n=0;n<8;n++){const [result,changes]=await fn();if(!changes.length||await this.db.commit(changes))return result;await new Promise(r=>setTimeout(r,5*(n+1)))}return fail(409,'BUSY','Another update is in progress. Try again.')}
- async reserve(id:string,mode:Journey['mode'],request:string,options:{preorder?:boolean,share?:boolean}={}){
+ async reserve(id:string,mode:Journey['mode'],request:string,options:{preorder?:boolean,share?:boolean,preorderItems?:{id:string,quantity:number}[]}={}){
   const requestKey=this.key('requests#'+this.user),lockKey=this.key('locks#'+this.user)
   return this.atomic<string>(async()=>{
    const prior=await this.db.get(requestKey,request)
@@ -25,8 +27,10 @@ export class Engine{
    if(lock){await this.expire(lock.data.id);if(await this.db.get(lockKey,id))fail(409,'RESERVED','This offer is already in your wallet.')}
    const {row,data}=await this.offer(id),now=this.now()
    if(data.status!=='active'||data.start>now||data.end<=now||data.remaining<=0)fail(409,'OFFER_UNAVAILABLE','This offer is unavailable.')
-   const jid=randomUUID(),expires=Math.min(now+7200000,data.end)
-   const journey:Journey={id:jid,user:this.user,offer:id,venue:data.venue,title:data.title,deal:data.deal,terms:data.terms,targetKm:data.targetKm,mode,inventoryDay:this.day(),share:options.share===true,...(options.preorder?{order:{item:venues.find(v=>v.id===data.venue)!.special,status:'Placed' as const}}:{}),state:'reserved',created:now,expires,end:data.end,distance:0}
+   const jid=randomUUID(),expires=Math.min(now+7200000,data.end),venue=await this.venue(data.venue)
+   if(!venue)fail(404,'VENUE_NOT_FOUND','This coupon belongs to an unavailable restaurant.')
+   const menu=menuForVenue(venue),requested=options.preorderItems??[{id:menu[0].id,quantity:1}],items=requested.map(item=>{const dish=menu.find(menuItem=>menuItem.id===item.id);if(!dish)fail(422,'MENU_ITEM','One selected dish is unavailable.');return {...dish,quantity:item.quantity}})
+   const journey:Journey={id:jid,user:this.user,offer:id,venue:data.venue,title:data.title,deal:data.deal,terms:data.terms,targetKm:data.targetKm,mode,inventoryDay:this.day(),share:options.share===true,...(options.preorder?{order:{items,status:'Placed' as const}}:{}),state:'reserved',created:now,expires,end:data.end,distance:0}
    return [jid,[write(this.key('offers'),id,row,{...data,inventoryDay:this.day(),remaining:data.remaining-1}),write(this.key('journeys'),jid,undefined,journey),write(this.key('wallet#'+this.user),jid,undefined,{id:jid}),write(this.key('visits#'+data.venue),jid,undefined,{id:jid}),write(lockKey,id,undefined,{id:jid}),write(requestKey,request,undefined,{id:jid,offer:id,mode,ttl:Math.ceil((now+86400000)/1000)}),write('due',this.space+'|'+jid,undefined,{space:this.space,id:jid,expires})]]
   })
  }
@@ -49,20 +53,24 @@ export class Engine{
    else{
     if(j.expires<=now||!['reserved','active'].includes(j.state))fail(409,'JOURNEY_CLOSED','This journey is no longer active.')
     if(action==='start'||action==='pause'){j.state=action==='start'?'active':'reserved';delete j.last}
-    else if(action==='simulate'&&this.space.startsWith('demo:')&&j.mode==='walk'){const v=venues.find(v=>v.id===j.venue)!;j.state='active';j.distance=Math.max(j.distance,j.targetKm*1000);j.last={lat:v.lat,lon:v.lon,time:now,accuracy:8}}
+    else if(action==='simulate'&&this.space.startsWith('demo:')&&j.mode==='walk'){const v=await this.venue(j.venue);if(!v)fail(404,'VENUE_NOT_FOUND','This journey belongs to an unavailable restaurant.');j.state='active';j.distance=Math.max(j.distance,j.targetKm*1000);j.distanceLeft=0;j.routeVerified=true;j.last={lat:v.lat,lon:v.lon,time:now,accuracy:8}}
     else if(action==='samples'){
      if(j.state!=='active'||j.mode!=='walk')fail(409,'START_REQUIRED','Start location recording first.')
+     const dest=await this.venue(j.venue);if(!dest)fail(404,'VENUE_NOT_FOUND','This journey belongs to an unavailable restaurant.')
      for(const f of z.array(fixSchema).min(1).max(24).parse(input)){
       if(f.time<now-120000||f.time>now+5000||f.accuracy>65)continue
+      const remaining=metres(f,dest)
+      if(j.distanceLeft!==undefined&&remaining>j.distanceLeft+250)continue
       if(j.last){const dt=(f.time-j.last.time)/1000,d=metres(f,j.last);if(dt<=0||d>dt*4+Math.max(f.accuracy,j.last.accuracy))continue;if(d>Math.max(5,f.accuracy/2))j.distance+=d}
-      j.last=f
+      j.last=f;j.distanceLeft=remaining;j.routeVerified=true
      }
     }else if(action==='complete'){
      const counter=input==='counter'||j.mode==='counter'
-     const dest=venues.find(v=>v.id===j.venue)!
+     const dest=await this.venue(j.venue)
+     if(!dest)fail(404,'VENUE_NOT_FOUND','This journey belongs to an unavailable restaurant.')
      if(!counter&&(!j.last||now-j.last.time>60000||metres(j.last,dest)>85))fail(422,'LOCATION_UNCERTAIN','Arrival is uncertain. Try a new reading or use counter pickup.')
      if(!counter&&j.distance<j.targetKm*1000)fail(422,'DISTANCE_REQUIRED','Keep walking to reach the selected coupon distance.')
-     j.mode=counter?'counter':'walk';j.state='available';delete j.last
+     j.mode=counter?'counter':'walk';j.state='available';if(counter)j.distanceLeft=0;delete j.last
     }else fail(404,'NOT_FOUND','Unknown action.')
    }
    const changes=[write(this.key('journeys'),id,r,j)]

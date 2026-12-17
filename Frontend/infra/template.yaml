@@ -44,7 +44,7 @@
             "Status": "200"
           }
         ],
-        "CustomHeaders": "customHeaders:\n  - pattern: '**/*'\n    headers:\n      - key: Referrer-Policy\n        value: no-referrer\n      - key: X-Content-Type-Options\n        value: nosniff\n      - key: Content-Security-Policy\n        value: \"default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://*.amazonaws.com https://*.basemaps.cartocdn.com; connect-src 'self' https://*.amazonaws.com https://*.amazoncognito.com https://*.basemaps.cartocdn.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'\"\n"
+        "CustomHeaders": "customHeaders:\n  - pattern: '**/*'\n    headers:\n      - key: Referrer-Policy\n        value: no-referrer\n      - key: X-Content-Type-Options\n        value: nosniff\n      - key: Content-Security-Policy\n        value: \"default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://*.amazonaws.com https://*.basemaps.cartocdn.com https://server.arcgisonline.com; connect-src 'self' https://*.amazonaws.com https://*.amazoncognito.com https://*.basemaps.cartocdn.com https://server.arcgisonline.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'\"\n"
       }
     },
     "Branch": {

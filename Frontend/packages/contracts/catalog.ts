@@ -9,6 +9,12 @@ export const venues = [
 export type Venue = typeof venues[number]
 export type MenuItem = {id:string,name:string,description:string,price:number,diet:('Vegan'|'Vegetarian'|'Gluten-free')[],allergens:string}
 export type VenueRecord = {id:string,rating:number,diet:readonly string[],name:string,area:string,food:string,special:string,deal:string,address:string,lat:number,lon:number,stepFree:boolean,art:string,allergens:string,description?:string,hours?:string,imageKey?:string,imageUrl?:string,menuItems?:MenuItem[]}
+export function menuForVenue(v:VenueRecord):MenuItem[]{
+ if(v.menuItems?.length)return v.menuItems
+ const base=[{id:`${v.id}-special`,name:v.special,description:`House ${v.special.toLowerCase()}`,price:180,diet:v.diet.filter((d):d is MenuItem['diet'][number]=>['Vegan','Vegetarian','Gluten-free'].includes(d)),allergens:v.allergens}]
+ const extras=v.food==='Bakery'?[['Classic sourdough toast','Toasted sourdough with butter',140],['Seasonal fruit danish','Fresh fruit and flaky pastry',160]]:v.food==='Kitchen'?[['Herbed grain bowl','Seasonal vegetables with grains',240],['Citrus cooler','Fresh citrus and mint',120]]:[['House filter coffee','Slow brewed single origin coffee',130],['Chocolate chip cookie','Baked in-house each morning',90]]
+ return [...base,...extras.map(([name,description,price],i)=>({id:`${v.id}-menu-${i+1}`,name:name as string,description:description as string,price:price as number,diet:[] as MenuItem['diet'],allergens:v.allergens}))]
+}
 export type Offer = {id:string,venue:string,title:string,deal:string,terms:string,capacity:number,remaining:number,inventoryDay?:string,start:number,end:number,status:'active'|'paused'|'draft',targetKm:number,discountPercent:number}
 export const couponTiers = [{targetKm:1,discountPercent:5},{targetKm:2,discountPercent:7},{targetKm:4,discountPercent:10}] as const
 export function initialOffers(v:VenueRecord):Offer[] {return couponTiers.map(tier => ({id:`${v.id}-${tier.targetKm}km`,venue:v.id,title:v.special,deal:`${tier.discountPercent}% off`,terms:`Walk at least ${tier.targetKm} km to unlock this seasonal reward. Counter pickup remains available as an accessible alternative.`,capacity:40,remaining:40,start:0,end:Date.UTC(2030,0,1),status:'active',targetKm:tier.targetKm,discountPercent:tier.discountPercent}))}
