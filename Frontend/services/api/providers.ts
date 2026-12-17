@@ -10,8 +10,9 @@ export async function conditions(e:Engine,area:string){const v=venues.find(v=>v.
  const data={temp:w.temperature_2m,aqi:a.us_aqi,time:Math.min(w.time,a.time)*1000,fetched:now,source:'Open-Meteo · CAMS',stale:now-Math.min(w.time,a.time)*1000>7200000}
  await e.db.commit([write('conditions',v.area,row,data)]);return data
  }catch{return row?{...row.data,stale:true}:{temp:null,aqi:null,time:null,stale:true,source:'Conditions unavailable'}}}
-export async function route(e:Engine,venue:string,from:{lat:number,lon:number}){const v=venues.find(v=>v.id===venue);if(!v)fail(404,'NOT_FOUND','Unknown venue.')
- if(e.space.startsWith('demo:'))return {distance:metres(from,v),source:'Straight-line preview',line:[[from.lon,from.lat],[v.lon,v.lat]]}
+export async function route(e:Engine,venue:string,from:{lat:number,lon:number},targetKm?:number){const v=venues.find(v=>v.id===venue);if(!v)fail(404,'NOT_FOUND','Unknown venue.')
+ const preview=(distance:number,source:string,line:number[][])=>({distance,source,line,...(targetKm===undefined?{}:{targetKm,meetsTarget:distance>=targetKm*1000})})
+ if(e.space.startsWith('demo:'))return preview(metres(from,v),'Straight-line preview',[[from.lon,from.lat],[v.lon,v.lat]])
  try{const r=await new GeoRoutesClient({}).send(new CalculateRoutesCommand({Origin:[from.lon,from.lat],Destination:[v.lon,v.lat],TravelMode:'Pedestrian',LegGeometryFormat:'Simple'}))
- const leg=r.Routes?.[0]?.Legs?.[0];if(!leg?.Geometry?.LineString)throw Error();return {distance:leg.PedestrianLegDetails?.Summary?.Overview?.Distance,source:'Amazon Location · HERE',line:leg.Geometry.LineString}
- }catch{return {distance:metres(from,v),line:[[from.lon,from.lat],[v.lon,v.lat]],source:'Routing unavailable · straight-line preview'}}}
+ const leg=r.Routes?.[0]?.Legs?.[0],distance=leg?.PedestrianLegDetails?.Summary?.Overview?.Distance;if(!leg?.Geometry?.LineString||typeof distance!=='number')throw Error();return preview(distance,'Amazon Location · HERE',leg.Geometry.LineString)
+ }catch{return preview(metres(from,v),'Routing unavailable · straight-line preview',[[from.lon,from.lat],[v.lon,v.lat]])}}

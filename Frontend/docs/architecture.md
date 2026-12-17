@@ -31,7 +31,7 @@ Only the latest accepted GPS reading and an estimated distance are saved. Comple
 
 ## External services
 
-MapLibre shows OpenStreetMap tiles with attribution. Maps need internet access. A demo route is a labelled straight line. Authenticated route previews request Amazon Location pedestrian geometry and show a labelled straight-line estimate if the provider fails. Current weather and US AQI come from Open-Meteo and CAMS for a selected neighbourhood. The live adapter caches responses for 15 minutes and includes timestamps and stale or unavailable states. The free Open-Meteo service is used for this noncommercial college project. [Open-Meteo terms](https://open-meteo.com/en/terms)
+MapLibre shows OpenStreetMap tiles with attribution. Maps need internet access. A demo route is a labelled straight line. Authenticated route previews request Amazon Location pedestrian geometry and show a labelled straight-line estimate if the provider fails. Current weather and US AQI come from Open-Meteo and CAMS for a selected neighbourhood. The live adapter caches responses for 15 minutes and includes timestamps and stale or unavailable states. The free Open-Meteo service is used for this noncommercial purpose. [Open-Meteo terms](https://open-meteo.com/en/terms)
 
 Front-end photos are original AI-generated illustrations of fictional venues and food, saved under apps/web/public/art. Plus Jakarta Sans and Inter are bundled from Fontsource under the SIL Open Font License. Lucide supplies the interface icons. AWS SDK v3, oidc-client-ts, MapLibre, qrcode and ZXing handle service access, sign-in, mapping, coupon generation and camera decoding. npm records exact dependency versions in package-lock.json.
 

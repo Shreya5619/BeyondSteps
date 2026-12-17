@@ -19,7 +19,7 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  if(path==='/venues'&&method==='GET')result=venues.filter(v=>!q.area||v.area===q.area)
  else if(path==='/offers'&&method==='GET')result=(await e.offers()).filter(o=>o.status==='active'&&o.end>e.now()&&o.start<=e.now()&&o.remaining>0)
  else if(path==='/conditions'&&method==='GET')result=await conditions(e,q.area??'Indiranagar')
- else if(path==='/routes/preview'&&method==='POST')result=await route(e,venueId.parse(input.venue),fixSchema.pick({lat:true,lon:true}).parse(input.from),z.number().min(1).max(4).parse(input.targetKm))
+ else if(path==='/routes/preview'&&method==='POST')result=await route(e,venueId.parse(input.venue),fixSchema.pick({lat:true,lon:true}).parse(input.from),z.number().min(1).max(4).optional().parse(input.targetKm))
  else if(path==='/journeys'&&method==='POST')result={id:await e.reserve(z.string().max(80).parse(input.offer),z.enum(['walk','counter']).parse(input.mode),z.string().uuid().parse(req.headers['idempotency-key']))}
  else if(pieces[1]==='journeys'&&id){await e.owned(id);await e.expire(id)
  if(method==='GET'&&!action)result=customerView((await e.owned(id)).data)

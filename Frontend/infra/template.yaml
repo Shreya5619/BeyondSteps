@@ -1,7 +1,7 @@
 {
   "AWSTemplateFormatVersion": "2010-09-09",
   "Transform": "AWS::Serverless-2016-10-31",
-  "Description": "beyondsteps college project: hosted field guide, customer authentication and transactional reward API.",
+  "Description": "beyondsteps project: hosted field guide, customer authentication and transactional reward API.",
   "Resources": {
     "Hosting": {
       "Type": "AWS::Amplify::App",
@@ -44,7 +44,7 @@
         "UsernameConfiguration": {
           "CaseSensitive": false
         },
-        "UserPoolName": "beyondsteps college visitors",
+        "UserPoolName": "beyondsteps visitors",
         "Policies": {
           "PasswordPolicy": {
             "MinimumLength": 10,

@@ -18,4 +18,7 @@ test('clock expiry, poor fixes, duplicate samples, rotation and release of unuse
  await visitor.change(id,'samples',[good,good]);assert.equal((await visitor.raw(id)).data.distance,0);await visitor.change(id,'complete',null);const t=await visitor.token(id);now+=120001;await assert.rejects(redeem(merchant,'ember',t.token,true));now+=1800000
  await visitor.expire(id);assert.equal((await visitor.offer('ember-1km')).data.remaining,40);await assert.rejects(visitor.token(id))
 })
-test('route preview carries the selected coupon target',async()=>{const db=new LocalStore(),room=randomUUID();const response=await dispatch(db,{path:'/demo/routes/preview',method:'POST',body:JSON.stringify({venue:'ember',from:{lat:12.9677,lon:12.6372},targetKm:4}),headers:{'x-demo-room':room,'x-demo-role':'customer'}});assert.equal(response.statusCode,200);const route=JSON.parse(response.body);assert.equal(route.targetKm,4);assert.equal(route.meetsTarget,true)})
+test('route preview carries the selected coupon target and reports whether it is met',async()=>{const db=new LocalStore(),room=randomUUID(),headers={'x-demo-room':room,'x-demo-role':'customer'}
+ const request=(from:{lat:number,lon:number})=>dispatch(db,{path:'/demo/routes/preview',method:'POST',body:JSON.stringify({venue:'ember',from,targetKm:4}),headers})
+ const long=JSON.parse((await request({lat:12.9677,lon:12.6372})).body);assert.equal(long.targetKm,4);assert.equal(long.meetsTarget,true)
+ const short=JSON.parse((await request({lat:12.9717,lon:77.6412})).body);assert.equal(short.targetKm,4);assert.equal(short.meetsTarget,false)})
