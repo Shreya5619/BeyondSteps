@@ -1,13 +1,16 @@
 :root {
-  --bg: #0a1422;
-  --panel: #121f30;
-  --panel2: #17273b;
-  --edge: #2a3c4d;
-  --fg: #f5f9ff;
-  --muted: #abbccd;
-  --ice: #91d5ee;
-  --amber: #ffbc6b;
-  --nav: rgba(10, 20, 34, 0.94);
+  --bg: #0b241e;
+  --panel: #14352c;
+  --panel2: #204438;
+  --edge: #446457;
+  --fg: #fff9ec;
+  --muted: #c1d5c9;
+  --green: #a4e2bb;
+  --orange: #ffab74;
+  --nav: rgba(11,36,30,.96);
+  --primary:#f9e9c7;
+  --on-primary:#113e32;
+  --highlight:#364d36;
   color-scheme: dark;
   font:
     15px/1.55 "Inter Variable",
@@ -17,15 +20,18 @@
   background: var(--bg);
 }
 :root[data-theme="light"] {
-  --bg: #f4f7f9;
+  --bg: #fff9ec;
   --panel: #fff;
-  --panel2: #e8eff3;
-  --edge: #b9c9d2;
-  --fg: #13283a;
-  --muted: #465b6c;
-  --ice: #15627b;
-  --amber: #a9500a;
-  --nav: #ffffffed;
+  --panel2: #f6f3e8;
+  --edge: #dcded0;
+  --fg: #113e32;
+  --muted: #405c50;
+  --green: #226650;
+  --orange: #c54416;
+  --nav: #fff9ecf5;
+  --primary:#123f32;
+  --on-primary:white;
+  --highlight:#f9e9c7;
   color-scheme: light;
 }
 * {
@@ -68,7 +74,7 @@ a:focus-visible,
 button:focus-visible,
 input:focus-visible,
 select:focus-visible {
-  outline: 3px solid #35b5ec;
+  outline: 3px solid #ec601f;
   outline-offset: 3px;
 }
 button:hover,
@@ -154,7 +160,7 @@ nav,
   gap: 8px;
 }
 .demoTag {
-  color: var(--ice);
+  color: var(--green);
   font-size: 12px;
   min-height: 44px;
   padding: 0 6px;
@@ -181,7 +187,7 @@ nav a.active,
 .chips .active,
 .chips [aria-pressed="true"] {
   background: var(--panel2);
-  color: var(--ice);
+  color: var(--green);
 }
 .context {
   display: flex;
@@ -226,7 +232,7 @@ nav a.active,
   font-weight: 750;
   letter-spacing: 2.4px;
   text-transform: uppercase;
-  color: var(--ice);
+  color: var(--green);
 }
 .hero .eyebrow {
   color: #b3e5f3;
@@ -266,10 +272,9 @@ h1 {
   margin: 12px 0 23px;
 }
 .warm {
-  background: #ffbb69;
-  border: 1px solid #efaa58;
-  color: #22180c;
-  box-shadow: 0 4px 16px #0002;
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
 }
 .heroPlace {
   position: absolute;
@@ -310,7 +315,7 @@ h1 {
   background: var(--panel);
 }
 .conditions > div > svg {
-  color: var(--ice);
+  color: var(--green);
 }
 .condIntro {
   margin-right: auto;
@@ -318,7 +323,7 @@ h1 {
 .condIntro > svg {
   width: 32px;
   height: 32px;
-  color: var(--amber) !important;
+  color: var(--orange) !important;
 }
 .condIntro small,
 .condIntro b {
@@ -355,7 +360,7 @@ h2 {
 }
 .textLink {
   min-height: 44px;
-  color: var(--ice);
+  color: var(--green);
   font-weight: 650;
 }
 .cards,
@@ -396,8 +401,8 @@ h2 {
   top: 12px;
 }
 .deal {
-  background: #ffe0ac;
-  color: #3c290d;
+  background: #f9e9c7;
+  color: #113e32;
   border-radius: 6px;
   font-size: 12px;
   font-weight: 750;
@@ -412,20 +417,20 @@ h2 {
   min-height: 44px;
   width: 44px;
   border-radius: 50%;
-  background: #101923bf;
+  background: #113e32db;
   border-color: #ffffff55;
   color: white;
   padding: 0;
 }
 .heart.selected {
-  color: #ffca83;
+  color: #ff985c;
 }
 .cardBody {
   display: block;
   padding: 17px 19px 18px;
 }
 .cardBody small {
-  color: var(--ice);
+  color: var(--green);
   letter-spacing: 0.65px;
   font-size: 10px;
 }
@@ -456,7 +461,7 @@ p {
 }
 .steps svg,
 .textLink svg {
-  color: var(--ice);
+  color: var(--green);
 }
 .steps h3 {
   margin: 12px 0 6px;
@@ -542,7 +547,7 @@ form button {
 }
 .metric-source {
   font-size: 10px;
-  color: var(--ice);
+  color: var(--green);
   margin-top: 2px;
 }
 .metrics strong {
@@ -561,7 +566,7 @@ footer {
   color: var(--muted);
 }
 progress {
-  accent-color: var(--ice);
+  accent-color: var(--green);
 }
 .ticket {
   max-width: 580px;
@@ -582,8 +587,9 @@ progress {
   letter-spacing: 2px;
 }
 .notice {
-  background: #382c1c;
-  color: #ffe0a8;
+  background: var(--highlight);
+  border-left: 4px solid var(--orange);
+  color: var(--fg);
   padding: 12px 17px;
   border-radius: 9px;
 }
@@ -600,10 +606,10 @@ progress {
   /* MapLibre needs an explicit position context */
   position: relative;
 }
-.navigation-banner{display:flex;flex-direction:column;gap:.35rem;background:#087f78;color:#fff;border-radius:16px;padding:1rem 1.2rem;margin:1rem 0;font-size:1.05rem;box-shadow:0 6px 18px #1232}
+.navigation-banner{display:flex;flex-direction:column;gap:.35rem;background:#123f32;color:#fff;border-radius:16px;padding:1rem 1.2rem;margin:1rem 0;font-size:1.05rem;box-shadow:0 6px 18px #1232}
 .navigation-banner strong{font-size:1.35rem}.navigation-banner span{opacity:.9}
 .pin {
-  background: #16364c;
+  background: #123f32;
   color: white;
   box-shadow: 0 4px 12px #0004;
 }
@@ -814,7 +820,7 @@ label:has(input[type="radio"]:disabled) {
   font-size: 10px;
 }
 .venue-pin {
-  background: #08739a;
+  background: #165640;
   border: 3px solid #fff;
   border-radius: 50%;
   box-shadow: 0 2px 8px #0008;
@@ -893,7 +899,7 @@ label:has(input[type="radio"]:disabled) {
 }
 .menuItem legend {
   padding: 0 6px;
-  color: var(--ice);
+  color: var(--green);
   font-weight: 700;
 }
 .menuItem > button {
@@ -920,4 +926,82 @@ label:has(input[type="radio"]:disabled) {
 .fieldHint {
   margin: -8px 0 0;
   font-size: 13px;
+}
+
+/* Shared walking rewards layout */
+.wrap h1 {
+  font-weight: 800;
+  letter-spacing: -.055em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.wrap h1 em {
+  font-family: Georgia, serif;
+  color: var(--orange);
+}
+.brand { font: 750 24px "Inter Variable", sans-serif; letter-spacing: -1.3px; }
+.bar, .wrap, footer { max-width: 1380px; }
+.wrap button, .wrap .btn, nav a { border-radius: 40px; }
+.wrap :is(button,.btn):not(:disabled):hover, .icon:hover {
+  border-color: var(--green);
+  filter: none;
+  box-shadow: 0 3px 10px #153c3014;
+}
+.wrap .warm:hover { background: #21674f; color: white; }
+nav a.active, .chips .active, .chips [aria-pressed="true"] {
+  color: var(--on-primary);
+  background: var(--primary);
+  border-color: var(--primary);
+}
+.eyebrow svg, .context svg, .textLink svg, .metrics strong, .compass svg,
+.wrap .row > svg, .warning { color: var(--orange); }
+.wrap :is(.card,.slab,.ticket,.atlas,.detail>section) {
+  border-radius: 24px;
+  box-shadow: 0 6px 24px #113e3209;
+}
+.wrap :is(.slab,.ticket) .slab {box-shadow:none; background:var(--panel2)}
+.detail > section {
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  padding: clamp(16px,3vw,38px);
+  align-self: start;
+}
+.detail label:has(input[type=radio]:checked) {
+  background: var(--highlight);
+  border-color: var(--orange);
+  color: var(--fg);
+}
+.wrap :is(input,select,textarea), .filters .search {border-radius:14px; min-width:0; max-width:100%}
+.wrap :is(input[type=radio],input[type=checkbox],progress) {accent-color:var(--green)}
+.wrap :is(input,select,textarea):focus-visible {outline: 2px solid var(--orange);outline-offset:2px}
+.wrap :is(label,form,fieldset,.detail>*,.row>*) {min-width:0;max-width:100%}
+.wrap .row {overflow-wrap:anywhere}
+.wrap .ticket {border-top:6px solid #ed531f}
+.ticket code {border-block:2px dashed var(--edge);padding:14px 0}
+.metrics > div {background:var(--panel2);padding:16px;border-radius:16px;flex:1 1 150px}
+.metrics {gap:12px}
+.wrap .deal {border-radius:40px;padding:7px 13px;font-weight:750}
+.wrap .heart {border-radius:50%}
+.cardBody {padding:20px}
+.wrap .card:hover, .wrap a.row:hover {border-color:var(--green)}
+footer {display:flex;gap:8px;align-items:center;justify-content:center}
+@media(max-width:900px){
+  .brand {font-size:20px;gap:6px}
+  .bar,.tools {gap:5px}
+  .bar nav a {padding-inline:9px}
+}
+@media(max-width:720px){
+  .bar .demoTag,.context span:last-child {display:none}
+  .wrap h1 {font-size:clamp(32px,9vw,48px)}
+  .wrap .slab,.wrap .ticket {padding:16px;border-radius:18px}
+  .wrap .row {padding:12px}
+  .metrics > div {flex-basis:110px;padding:10px}
+  .metrics strong {font-size:22px}
+  .wrap .chips .btn {font-size:13px;padding:8px 12px}
+  .wrap .filters .search {flex-basis:100%}
+  .wrap .filters label {max-width:100%}
+  .wrap .detail {grid-template-columns:minmax(0,1fr)}
+  .wrap .quantity button {padding:6px 12px}
+  .bar nav a.active {background:var(--highlight);color:var(--fg)}
+  footer {padding-bottom:90px}
 }

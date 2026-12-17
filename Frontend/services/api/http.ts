@@ -21,6 +21,21 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  let input:any={};if(req.body){try{input=JSON.parse(req.body)}catch{fail(400,'BAD_JSON','Invalid JSON.')}if(!input||typeof input!=='object'||Array.isArray(input))fail(422,'BAD_INPUT','Expected a JSON object.')}
  const q=req.query??{},pieces=path.split('/'),id=pieces[2],action=pieces[3];let result:unknown
  if(path==='/venues'&&method==='GET'){const rows=await db.list('catalog#venues'),existing=new Set(rows.map(r=>r.sk)),missing=venues.filter(v=>!existing.has(v.id));if(missing.length)await db.commit(missing.map(v=>write('catalog#venues',v.id,undefined,v)));const records=await db.list('catalog#venues');result=await Promise.all(records.map(r=>r.data as VenueRecord).filter(v=>!q.area||v.area===q.area).map(presentVenue))}
+ else if(path==='/leaderboard/weekly'&&method==='GET'){
+   const day=86400000,local=new Date(e.now()+19800000)
+   local.setUTCHours(0,0,0,0)
+   const start=local.getTime()-19800000-((local.getUTCDay()+6)%7)*day
+   const totals=new Map<string,number>()
+   for(const {data:j} of await db.list(e.key('journeys'))){
+     if(j.completedAt>=start&&j.completedAt<start+7*day&&j.distance>0)
+       totals.set(j.user,(totals.get(j.user)??0)+j.distance)
+   }
+   const rows=[...totals].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
+   const rank=rows.findIndex(([user])=>user===actor)+1
+   result={start,rank,distance:totals.get(actor)??0,leaders:rows.slice(0,10).map(([user,distance])=>({
+     name:user===actor?'You':'Walker '+hash(user).slice(0,6),distance
+   }))}
+ }
  else if(path==='/leaderboard'&&method==='GET'){const totals=new Map<string,number>();for(const {data:j} of await db.list(e.key('journeys')))if(j.distance>0)totals.set(j.user,(totals.get(j.user)??0)+j.distance);result=[...totals].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([user,distance])=>({name:user===actor?'You':'Walker '+hash(user).slice(0,6),distance}))}
  else if(path==='/offers'&&method==='GET')result=(await e.offers()).filter(o=>o.status==='active'&&o.end>e.now()&&o.start<=e.now()&&o.remaining>0)
  else if(path==='/conditions'&&method==='GET')result=await conditions(e,q.area??'Indiranagar')

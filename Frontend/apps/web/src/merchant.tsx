@@ -270,7 +270,7 @@ function Campaigns({
             {f.title} · {f.deal}
           </h3>
           <p>
-            {f.terms} · {f.capacity} coupons · Counter pickup included
+            {f.terms} · {f.capacity} coupons
           </p>
           <button
             className="warm"
@@ -477,7 +477,7 @@ export function RestaurantSignup() {
         <Store />
         RESTAURANT SIGNUP
       </span>
-      <h1>Tell us about your restaurant</h1>
+      <h1>Tell us about your <em>restaurant</em></h1>
       <p>Your profile and menu will appear in the customer restaurant guide.</p>
       {demo && (
         <p>
@@ -832,6 +832,7 @@ export function Merchant() {
         <Store />
         RESTAURANT PORTAL
       </span>
+      <span className="eyebrow"><Store/> Restaurant dashboard</span>
       <h1>{selected?.name ?? "Restaurant dashboard"}</h1>
       {!demo && profiles.value?.profiles.length === 0 && (
         <section className="slab">

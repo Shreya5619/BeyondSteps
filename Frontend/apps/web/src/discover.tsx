@@ -270,8 +270,7 @@ export function Explore() {
   }, []);
   const { value: offers, error } = useData<Offer[]>("/offers");
   const c = useData("/conditions?area=" + encodeURIComponent(area));
-  const catalog = useData<VenueRecord[]>("/venues"),
-    leaders = useData<{ name: string; distance: number }[]>("/leaderboard");
+  const catalog = useData<VenueRecord[]>("/venues");
   const items = (catalog.value ?? [])
     .filter(
       (v) =>
@@ -293,7 +292,7 @@ export function Explore() {
       <span className="eyebrow">
         <Compass size={16} /> BENGALURU FIELD GUIDE
       </span>
-      <h1>Explore restaurants</h1>
+      <h1>Explore <em>restaurants</em></h1>
       <div className="filters">
         <label className="search">
           <Search />
@@ -409,18 +408,7 @@ export function Explore() {
       {offers && !items.length && (
         <p>No matching restaurants. Try another filter.</p>
       )}
-      <section className="slab">
-        <h2>Walking leaderboard</h2>
-        <Notice message={leaders.error || catalog.error} />
-        {leaders.value?.length === 0 && <p>No recorded walks yet.</p>}
-        <ol>
-          {leaders.value?.map((r) => (
-            <li key={r.name}>
-              {r.name} · {(r.distance / 1000).toFixed(2)} km
-            </li>
-          ))}
-        </ol>
-      </section>
+      <Notice message={catalog.error}/>
     </>
   );
 }

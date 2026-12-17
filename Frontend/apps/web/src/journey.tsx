@@ -23,7 +23,7 @@ export function Wallet() {
         <WalletIcon />
         YOUR COLLECTION
       </span>
-      <h1>Reward wallet</h1>
+      <h1>Reward <em>wallet</em></h1>
       <div className="chips">
         {["Current", "Past"].map((t) => (
           <button aria-pressed={tab === t} key={t} onClick={() => setTab(t)}>
@@ -35,7 +35,7 @@ export function Wallet() {
       {w.value?.length === 0 && (
         <div className="slab">
           <Ticket />
-          <h2>Your first winter special awaits</h2>
+          <h2>Your first walking reward awaits</h2>
           <Link className="btn warm" to="/explore">
             Explore offers <ArrowRight />
           </Link>
@@ -194,7 +194,7 @@ export function Journey() {
         <Footprints />
         YOUR JOURNEY
       </span>
-      <h1>{v?.name ?? "Winter journey"}</h1>
+      <h1>{v?.name ?? "Walking journey"}</h1>
       <Notice message={d.error || a.error} />
       {j && v && (
         <section className="slab">
@@ -448,7 +448,7 @@ export function Reward() {
         <Ticket />
         REWARD WALLET
       </span>
-      <h1>Your café coupon</h1>
+      <h1>Your <em>coupon</em></h1>
       <Notice message={a.error || d.error} />
       {j && (
         <div className="ticket">
@@ -517,7 +517,7 @@ export function Profile() {
     a = useAction();
   return (
     <>
-      <h1>Profile &amp; privacy</h1>
+      <h1>Profile &amp; <em>privacy</em></h1>
       <section className="slab">
         <h2>{demo ? "Demo visitor" : "project account"}</h2>
         <p>

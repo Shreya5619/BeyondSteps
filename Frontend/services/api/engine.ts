@@ -5,7 +5,7 @@ import type {Row,Store,Change} from './store'
 export class Problem extends Error {constructor(public status:number,public code:string,message:string){super(message)}}
 export function fail(status:number,code:string,message:string):never {throw new Problem(status,code,message)}
 export type OrderItem={id:string,name:string,price:number,quantity:number}
-export type Journey={id:string,user:string,offer:string,venue:string,title:string,deal:string,terms:string,targetKm:number,mode:'walk'|'counter',state:'reserved'|'active'|'available'|'used'|'cancelled'|'expired',created:number,expires:number,end:number,distance:number,distanceLeft?:number,routeVerified?:boolean,areas?:Record<string,number>,reviewed?:boolean,speedFlag?:boolean,order?:{items:OrderItem[],status:"Placed"|"Preparing"|"Ready"|"Collected"},share?:boolean,inventoryDay?:string,last?:Fix,hash?:string,tokenEnd?:number}
+export type Journey={id:string,user:string,offer:string,venue:string,title:string,deal:string,terms:string,targetKm:number,mode:'walk'|'counter',state:'reserved'|'active'|'available'|'used'|'cancelled'|'expired',created:number,completedAt?:number,expires:number,end:number,distance:number,distanceLeft?:number,routeVerified?:boolean,areas?:Record<string,number>,reviewed?:boolean,speedFlag?:boolean,order?:{items:OrderItem[],status:"Placed"|"Preparing"|"Ready"|"Collected"},share?:boolean,inventoryDay?:string,last?:Fix,hash?:string,tokenEnd?:number}
 export const fixSchema=z.object({lat:z.number().min(-90).max(90),lon:z.number().min(-180).max(180),accuracy:z.number().positive().max(10000),time:z.number().int().positive(),speed:z.number().nonnegative().optional()})
 export const hash=(s:string)=>createHash('sha256').update(s).digest('hex')
 export const write=(pk:string,sk:string,row:Row|undefined,data?:unknown):Change=>({pk,sk,before:row?.version??0,data})
@@ -76,7 +76,7 @@ export class Engine{
      if(!dest)fail(404,'VENUE_NOT_FOUND','This journey belongs to an unavailable restaurant.')
      if(!j.last||now-j.last.time>60000||metres(j.last,dest)>85)fail(422,'LOCATION_UNCERTAIN','Arrival is uncertain. Keep GPS active and try again.')
      if(j.distance<j.targetKm*1000)fail(422,'DISTANCE_REQUIRED','Keep walking to reach the selected coupon distance.')
-     j.state='available';j.distanceLeft=0;delete j.last
+     j.state='available';j.completedAt=now;j.distanceLeft=0;delete j.last
     }else fail(404,'NOT_FOUND','Unknown action.')
    }
    const changes=[write(this.key('journeys'),id,r,j)]

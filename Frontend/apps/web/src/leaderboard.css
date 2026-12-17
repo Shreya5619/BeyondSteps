@@ -1,0 +1,33 @@
+.weekly {max-width:1000px;margin:auto}
+.myWeek,.standings li {display:flex;align-items:center;gap:14px;border-radius:18px}
+.myWeek {justify-content:space-between;flex-wrap:wrap;padding:24px;background:#123f32;color:#fff9ec;margin:24px 0}
+.myWeek strong {font-size:22px}
+.myWeek .btn {background:#f9e9c7;color:#123f32}
+.standings {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:0;gap:10px;margin-bottom:44px}
+.standings li {padding:12px 20px;background:var(--panel);border:1px solid var(--edge)}
+.standings li:nth-child(n+4) {grid-column:1/-1}
+.standings li:nth-child(-n+3) {flex-direction:column;text-align:center;gap:6px;padding:20px 4px;background:var(--panel2)}
+.standings li:first-child {background:#ffdf91;color:#113e32}
+.standings li:nth-child(2) {grid-row:1;grid-column:1}
+.standings:has(li:only-child) li {grid-column:1/-1}
+.standings li.mine {border:2px solid var(--orange)}
+.standings b {min-width:32px;text-align:center}
+.standings span {display:grid;place-items:center;border-radius:50%;background:#165640;color:white;width:36px;height:36px;font-weight:700}
+.standings li:nth-child(-n+3) span {width:54px;height:54px;font-size:20px}
+.standings small {font-size:15px;font-weight:700;white-space:nowrap}
+.standings meter {margin-left:auto;width:30%;accent-color:var(--green)}
+.weekly article h3 {font-size:28px;margin:14px 0;padding-bottom:14px;border-bottom:2px dashed var(--edge)}
+@media(max-width:1000px){
+  .bar .demoTag {display:none}
+  .bar nav {gap:0}
+  .bar nav a {padding-inline:6px;font-size:12px}
+}
+@media(max-width:720px){
+  .bar nav a {font-size:10px;padding-inline:2px}
+  .standings {gap:6px}
+  .standings li {padding:10px 6px;gap:6px;font-size:13px}
+  .standings strong {overflow-wrap:anywhere}
+  .standings meter {display:none}
+  .standings li:nth-child(n+4) small {margin-left:auto}
+  .standings small {font-size:13px}
+}
