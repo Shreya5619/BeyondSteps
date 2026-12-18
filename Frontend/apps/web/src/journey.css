@@ -2,3 +2,14 @@
 .turn-cues span{padding:8px 12px;border-radius:999px;background:#eef3f8;color:#24415e;font-weight:650}
 .turn-cues .currentTurn{background:#174d9b;color:white}
 .navigation-banner strong{display:block}
+.walkVerification{margin:18px 0;padding:18px;border:1px solid #dce8e1;border-radius:18px;background:linear-gradient(145deg,#f4fbf6,#f5f8fc);color:#193b2b}
+.verificationHead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.verificationHead strong{font-size:1.15rem}
+.verificationHead span,.walkVerification p{color:#587064;font-size:.9rem}
+.verificationSignals{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:14px}
+.verificationSignals span{display:flex;flex-direction:column;gap:5px;padding:12px;border-radius:12px;background:#fff;color:#63756b;font-size:.82rem}
+.verificationSignals b{color:#1c382a;font-size:.95rem}
+.routeChoice{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:12px 0;padding:14px 16px;border:1px solid #d6e6dc;border-radius:14px;background:#f3faf5}
+.routeChoice p{margin:0;flex:1 1 320px}
+.routeChoice button{flex:0 0 auto}
+.routeChoiceMessage{color:#245b3d;font-weight:650}

@@ -32,7 +32,7 @@ export async function feedback(e:Engine,id:string,input:unknown,allowUnvisitedSe
     if(data.segment&&!keys.includes(data.segment)&&!allowUnvisitedSegment)fail(422,'SEGMENT','This road segment was not recorded on the walk.')
     const selected=data.issue?(data.segment?[data.segment]:data.section===undefined?[]:[keys[data.section]]):(data.section===undefined?keys:[keys[data.section]])
     if(data.issue&&!selected.length&&!(allowUnvisitedSegment&&data.segment))fail(422,'GPS_REQUIRED','Select a road segment on the map before reporting it.')
-    if(!selected.length&&j.state==='used')fail(422,'GPS_REQUIRED','This walk has no recorded road areas for feedback.')
+    if(!selected.length&&j.state==='used'&&!j.simulated)fail(422,'GPS_REQUIRED','This walk has no recorded road areas for feedback.')
     const events:Record<string,number>={}
     const targetKeys=selected.length?selected:(data.segment?[data.segment]:[])
     const changes=await Promise.all(targetKeys.map(async key=>{
@@ -78,7 +78,7 @@ function coverage(line:number[][]){
   return {cells,parts}
 }
 
-export async function balanced<T extends {distance:number,line:number[][],steps:unknown[]}>(e:Engine,routes:T[],target:number,avoidSegment?:string){
+export async function balanced<T extends {distance:number,line:number[][],steps:unknown[]}>(e:Engine,routes:T[],target:number,avoidSegment?:string,preferShortest=false){
   const eligible=routes.filter(r=>r.distance>=target&&(!avoidSegment||!coverage(r.line).cells.has(avoidSegment)))
   if(!eligible.length)return {...routes.slice().sort((a,b)=>b.distance-a.distance)[0],reason:avoidSegment?'No alternate route found; showing the available route.':'No candidate meets the remaining distance.'}
   const choices=eligible.map(route=>({route,...coverage(route.line)}))
@@ -98,12 +98,12 @@ export async function balanced<T extends {distance:number,line:number[][],steps:
       worst=Math.min(worst,score)
     }
     return {route,index,parts,coverage:Math.min(100,Math.round(100*covered/Math.max(1,route.distance))),quality:covered?Math.round(50+50*quality):null,score:quality+0.4*worst-(route.distance-shortest)/shortest-route.steps.length*.002}
-  }).sort((a,b)=>b.score-a.score)
+  }).sort((a,b)=>preferShortest?a.route.distance-b.route.distance||b.score-a.score:b.score-a.score)
   const alternatives=ranked.map(({route,index,parts,coverage,quality,score},i)=>({
     index,geometry:hash(JSON.stringify(route.line)),parts,coverage,quality,score,distance:route.distance,steps:route.steps.length,selected:i===0
   }))
   const extra=Math.round(ranked[0].route.distance-shortest)
-  return {...ranked[0].route,alternatives,reason:extra>0&&scores.size?'Road ratings and directions favour a walk '+extra+' m longer than the shortest qualifying route.':scores.size?'Balanced distance, turns and recent walker feedback.':'Based on distance and turns. No local ratings yet.'}
+  return {...ranked[0].route,alternatives,reason:preferShortest?'Shortest qualifying route selected.':extra>0&&scores.size?'Road ratings and directions favour a walk '+extra+' m longer than the shortest qualifying route.':scores.size?'Balanced distance, turns and recent walker feedback.':'Based on distance and turns. No local ratings yet.'}
 }
 
 export async function intelligence(e:Engine){
@@ -119,4 +119,21 @@ export async function intelligence(e:Engine){
       confidence:Math.round(100*mass/(3+mass)),routeQuality:Math.round(50+50*(p.routeSum??0)*decay({sum:0,count:0,at:p.routeAt??p.at},now)/(3+routeMass)),contributors:Object.keys(p.votes??{}).length}
   })
   return {now,reports,segments,contributors:new Set(rows.map(r=>r.data.actor).filter(Boolean)).size}
+}
+
+export async function pastRoutes(e:Engine){
+ const rows=await e.db.list(e.key('journeys'))
+ return rows.map(({data:j})=>j).filter((j:any)=>j.mode==='walk'&&j.completedAt&&['available','used'].includes(j.state))
+  .sort((a:any,b:any)=>b.completedAt-a.completedAt).slice(0,100).map((j:any)=>({
+   id:j.id.slice(-8).toUpperCase(),completedAt:j.completedAt,title:j.title,venue:j.venue,
+   distance:j.distance,targetKm:j.targetKm,simulated:!!j.simulated,
+   verification:j.verification??null,walkSession:j.walkSession?{
+    startedAt:j.walkSession.startedAt,endedAt:j.walkSession.endedAt,
+    receivedFixes:j.walkSession.receivedFixes,acceptedFixes:j.walkSession.acceptedFixes,
+    discardedFixes:j.walkSession.discardedFixes,implausibleFixes:j.walkSession.implausibleFixes,
+    highSpeedFixes:j.walkSession.highSpeedFixes,accurateFixes:j.walkSession.accurateFixes,
+    maxGapSeconds:j.walkSession.maxGapSeconds,averageSpeedKmh:j.walkSession.averageSpeedKmh,
+    track:j.walkSession.track??[]
+   }:null,plannedRoute:j.plannedRoute??null
+  }))
 }

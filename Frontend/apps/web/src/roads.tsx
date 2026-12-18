@@ -68,6 +68,54 @@ function Photo({id}:{id:string}){
  const [src,set]=useState('')
  return src?<img width="180" alt="Submitted road" src={src}/>:<button onClick={()=>api('/roads/photo?id='+id).then(r=>set(r.photo))}>View my photo</button>
 }
+function RouteTrace({route}:{route:any}){
+ const mapContainer=useRef<HTMLDivElement>(null)
+ useEffect(()=>{
+  const planned=route.plannedRoute??[],track=(route.walkSession?.track??[]).map((p:any)=>[p.lon,p.lat]);
+  const points=[...planned,...track];if(points.length<2||!mapContainer.current)return;
+  const bounds=new maplibregl.LngLatBounds();points.forEach(p=>bounds.extend(p as [number,number]));
+  let map:maplibregl.Map;
+  try{map=new maplibregl.Map({container:mapContainer.current,style:styleUrl(),bounds,fitBoundsOptions:{padding:40,maxZoom:17}})}catch{return}
+  map.addControl(new maplibregl.NavigationControl());
+  map.on('load',()=>{
+   for(const [id,line,color] of [['planned',planned,'#477bd6'],['recorded',track,'#159961']] as const){
+    if(line.length<2)continue;
+    map.addSource(id,{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:line}}});
+    map.addLayer({id,type:'line',source:id,paint:{'line-color':color,'line-width':id==='planned'?8:4,'line-opacity':.85}});
+   }
+  });
+  return ()=>map.remove();
+ },[route]);
+
+ const track=route.walkSession?.track??[],planned=route.plannedRoute??[]
+ const points=[...planned,...track.map((p:any)=>[p.lon,p.lat])]
+ if(points.length<2)return <p>No saved GPS route trail for this walk.</p>
+ const xs=points.map((p:any)=>p[0]),ys=points.map((p:any)=>p[1]),minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys)
+ const xy=(p:number[])=>`${12+(p[0]-minX)/(maxX-minX||1)*276},${188-(p[1]-minY)/(maxY-minY||1)*176}`
+ const plan=planned.map(xy).join(' ')
+ return <div className="pastTrace"><div ref={mapContainer} style={{height:320,borderRadius:12}} aria-label="Street map: blue planned route and green recorded GPS route"/><p>Blue: route given ? Green: recorded GPS track. Straight connections between samples are estimates.</p><svg viewBox="0 0 300 200" role="img" aria-label="Planned route and recorded GPS track"><defs><pattern id="trace-grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="#dfe8e3" strokeWidth=".6"/></pattern></defs><rect width="300" height="200" fill="url(#trace-grid)"/><polyline points={plan} fill="none" stroke="#7791ad" strokeWidth="3" strokeDasharray="6 5"/>{track.slice(1).map((p:any,i:number)=>{const before=track[i],a=xy([before.lon,before.lat]).split(','),b=xy([p.lon,p.lat]).split(',');return <line key={i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={p.adherent===false?'#d84d43':p.adherent===true?'#159961':'#6b7d74'} strokeWidth="5" strokeLinecap="round"/>})}{track.length>0&&<><circle cx={xy([track[0].lon,track[0].lat]).split(',')[0]} cy={xy([track[0].lon,track[0].lat]).split(',')[1]} r="5" fill="#2371cf"/><circle cx={xy([track.at(-1).lon,track.at(-1).lat]).split(',')[0]} cy={xy([track.at(-1).lon,track.at(-1).lat]).split(',')[1]} r="6" fill="#d9584b"/></>}</svg><small><i className="legendActual"/> GPS on-route <i className="legendOffRoute"/> Outside 120 m tolerance <i className="legendPlan"/> Planned route</small>{!track.length&&<p>This walk predates GPS trail storage; only the planned route is available.</p>}</div>
+}
+function PastRoutes(){
+ const [routes,setRoutes]=useState<any[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState(true),[selected,setSelected]=useState('')
+ async function load(){setBusy(true);setError('');try{const data=await api<any[]>('/roads/past-routes');setRoutes(data);setSelected(current=>data.some(r=>r.id===current)?current:data[0]?.id??'')}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
+ useEffect(()=>{void load()},[])
+ const route=routes.find(r=>r.id===selected),durations=route?.walkSession?.track??[],maxSpeed=Math.max(1,...durations.map((p:any)=>p.speedKmh??0))
+ const mean=routes.filter(r=>Number.isFinite(r.walkSession?.averageSpeedKmh)),average=mean.length?mean.reduce((n,r)=>n+r.walkSession.averageSpeedKmh,0)/mean.length:0
+ return <section className="pastRoutesPanel"><div className="pastRoutesTitle"><div><h2>Past routes</h2><p>Completed walk sessions with recorded GPS and verification signals.</p><small>{demo?'Demo workspace · shared test data':'Live workspace · administrator access'}</small></div><button type="button" disabled={busy} onClick={()=>void load()}>{busy?'Loading…':'Refresh routes'}</button></div>
+  {error&&<p role="alert">Could not load past routes: {error}</p>}
+  <div className="pastRouteKpis"><div><small>COMPLETED WALKS</small><strong>{routes.length}</strong></div><div><small>VERIFIED</small><strong>{routes.filter(r=>r.verification?.status==='Verified').length}</strong></div><div><small>AVERAGE SESSION SPEED</small><strong>{average.toFixed(1)} km/h</strong></div></div>
+  {!busy&&!routes.length&&!error&&<p className="slab">No completed walking sessions in this workspace yet. New completed walks will appear here.</p>}
+  {!!routes.length&&<div className="pastRoutesLayout"><nav className="pastRouteList" aria-label="Completed walks">{routes.map(r=><button type="button" key={r.id} aria-pressed={selected===r.id} className={selected===r.id?'selectedPastRoute':''} onClick={()=>setSelected(r.id)}><strong>{r.title}</strong><span>{stamp(r.completedAt)}</span><span>{(r.distance/1000).toFixed(2)} km · {r.verification?.status??'No assessment'}</span></button>)}</nav>
+   {route&&<article className="pastRouteDetail"><div className="pastRouteHeading"><div><small>WALK {route.id}</small><h3>{route.title}</h3><p>{route.venue} · {stamp(route.completedAt)}{route.simulated?' · Simulated session':''}</p></div><span className="verificationPill">{route.verification?.status??'No assessment'}</span></div>
+    <div className="pastRouteFacts"><div><small>GPS DISTANCE</small><strong>{(route.distance/1000).toFixed(2)} km</strong></div><div><small>AVERAGE SPEED</small><strong>{route.walkSession?.averageSpeedKmh?.toFixed(1)??'—'} km/h</strong></div><div><small>ROUTE ADHERENCE</small><strong>{route.verification?.signals?.routeAdherence==null?'No route samples':`${Math.round(route.verification.signals.routeAdherence*100)}%`}</strong></div><div><small>VERIFICATION SCORE</small><strong>{route.verification?`${route.verification.score}/100`:'—'}</strong></div></div>
+    <RouteTrace route={route}/>
+    <h4>GPS speed samples</h4>{durations.length>1?<div className="speedPlot" role="img" aria-label="GPS speed estimates over the route">{durations.map((p:any,i:number)=><span key={i} title={`${p.speedKmh==null?'Speed unavailable':p.speedKmh.toFixed(1)+' km/h'} · ${Math.round(p.accuracy)} m accuracy`} style={{height:`${Math.max(4,(p.speedKmh??0)/maxSpeed*100)}%`,opacity:p.accuracy>65?.4:1}}/>)}</div>:<p>Not enough saved GPS points to show a speed profile.</p>}
+    <div className="pastSignalGrid">{[['Accepted GPS updates',route.walkSession?.acceptedFixes??0],['Discarded updates',route.walkSession?.discardedFixes??0],['Accurate updates (≤35 m)',route.walkSession?.accurateFixes??0],['Plausibility flags',route.walkSession?.implausibleFixes??0],['Updates in route sample',route.verification?.sampleCount??0],['GPS destination distance',route.verification?.destinationDistanceM==null?'Unavailable':`${route.verification.destinationDistanceM} m`],['Distance consistency',route.verification?.signals?.distanceConsistency==null?'Unavailable':`${Math.round(route.verification.signals.distanceConsistency*100)}%`],['Session integrity',route.verification?.signals?.sessionIntegrity==null?'Unavailable':`${Math.round(route.verification.signals.sessionIntegrity*100)}%`]].map(([label,value])=><div key={String(label)}><span>{label}</span><strong>{value}</strong></div>)}</div>
+    <p className="pastRouteDisclaimer">GPS metrics are risk signals, not proof that a person walked. Low accuracy or missing data should prompt human review, not automatic penalties.</p>
+   </article>}
+  </div>}
+ </section>
+}
 const storage='roads:'+ (demo?room:'live')
 export function Roads(){
  const [query,setQuery]=useState<Query>(()=>JSON.parse(sessionStorage.getItem('roadQuery')||'null')??{venue:venues[0].id,from:JSON.parse(sessionStorage.getItem('origin')||'null')??{lat:12.9674,lon:77.6372},targetKm:0})
@@ -76,6 +124,7 @@ export function Roads(){
  const [locating,setLocating]=useState(false),[base,save]=useState<Snapshot|undefined>(()=>JSON.parse(sessionStorage.getItem(storage)||'null'))
  const [key,choose]=useState(''),[error,show]=useState(''),[mapError,showMapError]=useState(''),[busy,wait]=useState(false)
  const [selectedRoute,setSelectedRoute]=useState<number>()
+ const [tab,setTab]=useState<'intelligence'|'past'>('intelligence')
  const evidenceRef=useRef<HTMLElement>(null)
  useEffect(()=>{void api<any[]>('/venues').then(v=>setVenues(v)).catch(()=>setVenues([...venues]))},[])
  async function useMyLocation(){setLocating(true);try{const p=await new Promise<GeolocationPosition>((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:12000}));setQuery({...query,from:{lat:p.coords.latitude,lon:p.coords.longitude}})}catch(e){show(e instanceof GeolocationPositionError?'Allow location access and try again.':String(e))}finally{setLocating(false)}}
@@ -117,6 +166,8 @@ export function Roads(){
  }
  return <div className="roads">
  <h1>Road Intelligence</h1><p>Admin view of reported road hazards and community route scores. Customer feedback is collected during and after walks.</p>
+ <div className="adminTabs" role="tablist" aria-label="Road Intelligence sections"><button type="button" role="tab" aria-selected={tab==='intelligence'} className={tab==='intelligence'?'activeAdminTab':''} onClick={()=>setTab('intelligence')}>Road Intelligence</button><button type="button" role="tab" aria-selected={tab==='past'} className={tab==='past'?'activeAdminTab':''} onClick={()=>setTab('past')}>Past Routes</button></div>
+ {tab==='past'?<PastRoutes/>:<>
  <p>{demo?'Demo room · shared test data':'Community reports'} · Checks for new reports every 30 seconds.</p>
  <form className="slab" onSubmit={e=>{e.preventDefault();void run(query)}}>
  <label>Destination<select value={query.venue} onChange={e=>setQuery({...query,venue:e.target.value})}>
@@ -163,5 +214,6 @@ export function Roads(){
  <h3>Reported problems</h3><Counts items={data.reports.flatMap(r=>r.issues)}/>
  <h3>Reports by day</h3>{[...new Set(data.reports.map(r=>new Date(r.at).toLocaleDateString()))].map(day=><div key={day}>{day} · {data.reports.filter(r=>new Date(r.at).toLocaleDateString()===day).length}</div>)}
  </section></div></>}
+ </>}
  </div>
 }

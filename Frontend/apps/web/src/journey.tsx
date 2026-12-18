@@ -12,7 +12,7 @@ import {
   Wallet as WalletIcon,
   Trash2,
 } from "lucide-react";
-import { venues, menuForVenue, type VenueRecord } from "../../../packages/contracts/catalog";
+import { venues, menuForVenue, metres, type VenueRecord } from "../../../packages/contracts/catalog";
 import { api, auth, demo, useData, useAction } from "./client";
 import { Atlas, Notice, locate, PreorderPicker } from "./discover";
 import "./journey.css";
@@ -80,6 +80,11 @@ export function Wallet() {
 function distanceTo(line:number[][],point:{lat:number;lon:number}){
   return line.reduce((best,coord)=>Math.min(best,Math.hypot((coord[0]-point.lon)*85000,(coord[1]-point.lat)*111000)),Infinity)
 }
+function plannedRoutePayload(route:any){
+  const line=route?.line as number[][]|undefined;
+  const plannedRoute=line&&line.length>200?line.filter((_,i)=>i===0||i===line.length-1||i%(Math.ceil(line.length/198))===0):line;
+  return {plannedRoute,plannedDistance:route?.distance};
+}
 type ReportSection={key:string;lat?:number;lon?:number}
 function reportSegmentKey(part:{key:string;line:number[][]},sections:ReportSection[]){
   const located=sections.filter((s):s is ReportSection&{lat:number;lon:number}=>Number.isFinite(s.lat)&&Number.isFinite(s.lon))
@@ -94,6 +99,9 @@ export function Journey() {
     nav = useNavigate(),
     lastReroute = useRef(0),
     sending = useRef(false),
+    gpsQueue=useRef<any[]>([]),
+    flushGps=useRef<()=>Promise<void>>(async()=>{}),
+    lastBrowserFix=useRef<{lat:number;lon:number;time:number;accuracy:number}|null>(null),
     [visible,setVisible] = useState(!document.hidden),
     [routeError,setRouteError] = useState(""),
     [retry,retryRoute] = useState(0),
@@ -101,13 +109,16 @@ export function Journey() {
     [message, setMessage] = useState(""),
     [route, setRoute] = useState<any>(),
     [position, setPosition] = useState<{ lat: number; lon: number }>(),
+    [speedKmh,setSpeedKmh]=useState<number|null>(null),
     [heading, setHeading] = useState<number | null>(null),
     [orderQuantities, setOrderQuantities] = useState<Record<string, number>>({});
   const [selectedRoadSegment, setSelectedRoadSegment] = useState("");
   const [roadIssue, setRoadIssue] = useState("");
   const [roadReportMessage, setRoadReportMessage] = useState("");
   const [avoidSegment,setAvoidSegment]=useState("");
-  const [preferShortest,setPreferShortest]=useState(false);
+  const [preferShortest,setPreferShortest]=useState(false),
+    [routeChoiceBusy,setRouteChoiceBusy]=useState(false),
+    [routeChoiceMessage,setRouteChoiceMessage]=useState("");
   useEffect(() => {
     const timer = setInterval(() => setTick(Date.now()), 1000);
     const hide = () => setVisible(!document.hidden);
@@ -123,6 +134,18 @@ export function Journey() {
       venues.find((v) => v.id === j?.venue);
   const hasReportArea=!!selectedRoadSegment;
   function selectRoadSegment(segment:string){setSelectedRoadSegment(segment);setRoadIssue(current=>current||'Safety issue')}
+  async function chooseRoute(shortest:boolean){
+    if(!v||!j||routeChoiceBusy)return;
+    setRouteChoiceBusy(true);setRouteChoiceMessage("");
+    try{
+      const next=await api("/routes/preview",{venue:v.id,targetKm:Math.max(0,j.targetKm-j.distance/1000),from:origin,avoidSegment:shortest?undefined:avoidSegment,preferShortest:shortest});
+      if(shortest&&!next.meetsTarget)throw Error("No qualifying shorter route is available right now.");
+      if(shortest&&route?.distance&&next.distance>=route.distance-1)throw Error("The route service returned the same route; no shorter qualifying option was found.");
+      setRoute(next);setPreferShortest(shortest);
+      setRouteChoiceMessage(shortest?`Shortest qualifying route selected · ${(next.distance/1000).toFixed(2)} km.`:`Road rated route selected · ${(next.distance/1000).toFixed(2)} km.`);
+    }catch(error){setRouteChoiceMessage((error as Error).message||"Could not update the route. Please try again.")}
+    finally{setRouteChoiceBusy(false)}
+  }
   useEffect(() => {
     if (!j?.order || !["reserved", "active"].includes(j.state)) return;
     const timer = setInterval(() => api(path).then(d.set).catch(e=>setMessage(e.message)), 10000);
@@ -149,7 +172,7 @@ export function Journey() {
       return;
     let active = true;
     setRouteError("");
-      api("/routes/preview", { venue: v.id, targetKm: Math.max(0, j.targetKm - (j.distance / 1000)), from: origin, avoidSegment:preferShortest?undefined:avoidSegment })
+      api("/routes/preview", { venue: v.id, targetKm: Math.max(0, j.targetKm - (j.distance / 1000)), from: origin, avoidSegment:preferShortest?undefined:avoidSegment, preferShortest })
       .then((r) => {
         if (active) setRoute(r);
       })
@@ -162,7 +185,7 @@ export function Journey() {
   }, [v?.id, j?.targetKm, j?.mode, origin, retry, avoidSegment,preferShortest]);
   async function start() {
     if (!navigator.geolocation) throw Error("GPS is unavailable on this device.");
-    d.set(await api(path + "/start", {}));
+    d.set(await api(path + "/start", plannedRoutePayload(route)));
   }
   useEffect(() => {
     if (j?.state !== "active" || !visible || j.simulated) return;
@@ -172,37 +195,49 @@ export function Journey() {
     }
     let live = true;
     lastReroute.current = 0;
+    lastBrowserFix.current=null;
     setMessage("Waiting for GPS…");
-    const sendFix = async (p: GeolocationPosition) => {
-      if (!live || sending.current) return;
-      sending.current = true;
-      const fix = { lat: p.coords.latitude, lon: p.coords.longitude };
-      setPosition(fix);
-      if (typeof p.coords.heading === "number" && p.coords.heading >= 0) setHeading(p.coords.heading);
-      try {
-        const updated=await api(path + "/samples", { samples: [{ lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy, speed: p.coords.speed ?? undefined, time: Math.round(p.timestamp) }] });
-        if (!live) return;
-        d.set(updated);
-        if (Date.now() - lastReroute.current > 15000) {
-          lastReroute.current = Date.now();
-          setOrigin(fix);
+    const flush=async()=>{
+      if(sending.current)return;
+      sending.current=true;
+      try{
+        while(gpsQueue.current.length){
+          const batch=gpsQueue.current.slice(0,24);
+          const updated=await api(path+"/samples",{samples:batch});
+          gpsQueue.current.splice(0,batch.length);
+          if(live){d.set(updated);setMessage("GPS synced ? uploads every 30 seconds");}
         }
-        setMessage(updated.accuracy ? "" : "Waiting for more precise GPS…");
-      } catch (e) {
-        setMessage((e as Error).message);
-      } finally {
-        sending.current = false;
-      }
+      }finally{sending.current=false;}
+    };
+    flushGps.current=flush;
+    const timer=setInterval(()=>{void flush().catch(e=>setMessage("GPS upload pending: "+e.message));},30000);
+    const sendFix = (p: GeolocationPosition) => {
+      if(!live)return;
+      const fix={lat:p.coords.latitude,lon:p.coords.longitude,time:Math.round(p.timestamp),accuracy:p.coords.accuracy,speed:p.coords.speed!==null&&p.coords.speed>=0?p.coords.speed:undefined};
+      setPosition(fix);
+      if(p.coords.heading!==null&&p.coords.heading>=0)setHeading(p.coords.heading);
+      const prior=lastBrowserFix.current;
+      if(prior&&fix.time-prior.time<5000)return;
+      lastBrowserFix.current=fix;
+      const dt=prior?(fix.time-prior.time)/1000:0;
+      const speed=fix.speed??(prior&&dt>0&&dt<=60?metres(fix,prior)/dt:null);
+      setSpeedKmh(speed===null?null:Math.round(speed*36)/10);
+      gpsQueue.current.push(fix);
+      if(Date.now()-lastReroute.current>30000){lastReroute.current=Date.now();setOrigin(fix);}
     };
     const watch = navigator.geolocation.watchPosition(sendFix,
       error => setMessage(error.code === 1 ? "Allow location in browser settings and reload." : "Waiting for GPS…"),
       {enableHighAccuracy:true, timeout:12000, maximumAge:0});
     return () => {
       live = false;
+      clearInterval(timer);
+      void flush().catch(()=>{});
       navigator.geolocation.clearWatch(watch);
     };
   }, [path,j?.state,j?.simulated,visible]);
   async function complete() {
+    if(sending.current)throw Error("GPS is uploading. Confirm arrival again in a moment.");
+    await flushGps.current();
     await api(path + "/complete", {});
     nav("/reward/" + id);
   }
@@ -231,7 +266,12 @@ export function Journey() {
                 <div>
                   <small>ESTIMATED DISTANCE</small>
                   <strong>{Math.round(j.distance)} m</strong>
-                  <small className="metric-source">verified GPS distance</small>
+                  <small className="metric-source">GPS distance estimate</small>
+                </div>
+                <div>
+                  <small>WALKING SPEED</small>
+                  <strong>{speedKmh!==null?`${speedKmh.toFixed(1)} km/h`:'—'}</strong>
+                  <small className="metric-source">current GPS estimate</small>
                 </div>
                 <div>
                   <small>GPS ACCURACY</small>
@@ -256,10 +296,10 @@ export function Journey() {
                     <strong><b>{turnCue(route.steps?.[0]?.instruction??'',route.steps?.[0]?.type,route.steps?.[0]?.direction).icon}</b> {turnCue(route.steps?.[0]?.instruction??'',route.steps?.[0]?.type,route.steps?.[0]?.direction).label}</strong>
                     <span>{route.steps?.[0]?.distance ? `${Math.round(route.steps[0].distance)} m` : "Follow the route"} · ETA {route.durationSeconds ? `${Math.max(1, Math.round(route.durationSeconds / 60))} min` : "updating"}</span>
                   </div>
-                  {j.mode==="walk"&&!j.simulated&&<button type="button" disabled={a.busy} onClick={()=>a.run(async()=>{d.set(await api(path+"/simulate",{}));setMessage("Walk simulated. Confirm arrival when ready.")})}>Simulate arrival</button>}
+                  {j.mode==="walk"&&!j.simulated&&<button type="button" disabled={a.busy} onClick={()=>a.run(async()=>{d.set(await api(path+"/simulate",plannedRoutePayload(route)));setMessage("Walk simulated. Confirm arrival when ready.")})}>Simulate arrival</button>}
                   <div className="turn-cues" aria-label="Upcoming walking directions">{(route.steps??[]).slice(1,4).map((step:any,i:number)=>{const cue=turnCue(step.instruction??'',step.type,step.direction);return <span key={i}><b>{cue.icon}</b> {cue.label}{step.distance?` · ${Math.round(step.distance)} m`:''}</span>})}</div>
                   <div className="compass" aria-label="Walking direction"><Compass style={{transform:`rotate(${heading ?? 0}deg)`}} /> {heading === null ? "Move to calibrate direction" : `${Math.round(heading)}° heading`}</div>
-                  {j.speedFlag && <p className="warning">High speed detected. Please walk; vehicular-speed movement does not count toward the coupon.</p>}
+                  {j.speedFlag && <p className="warning">High GPS speed estimate detected. Location speed can be inaccurate; please check that the route and distance look right.</p>}
                   <p>
                     {route.reason} {route.source} · {(route.distance / 1000).toFixed(2)} km
                     planned · {j.targetKm} km target{" "}
@@ -278,7 +318,10 @@ export function Journey() {
                   }))}
                   selectedRoadSegment={selectedRoadSegment} onRoadSegmentSelect={selectRoadSegment}/>
               </Suspense>
-              {j.state==="active"&&avoidSegment&&<p role="status">A road segment was reported unsafe. Showing an alternate route; this may be longer than the shortest route. <button type="button" onClick={()=>{setPreferShortest(true);setAvoidSegment("")}}>Choose shortest route instead</button></p>}
+              {j.state==="active"&&route?.reason?.includes("longer than the shortest qualifying route")&&!preferShortest&&<div className="routeChoice" role="status"><p>{route.reason} Amazon Location pedestrian route · {(route.distance/1000).toFixed(2)} km planned · {j.targetKm} km target</p><button type="button" disabled={routeChoiceBusy} onClick={()=>chooseRoute(true)}>{routeChoiceBusy?"Finding shortest route…":"Choose shortest qualifying route instead"}</button></div>}
+              {j.state==="active"&&avoidSegment&&!preferShortest&&<div className="routeChoice" role="status"><p>A road segment was reported unsafe. The current route avoids it and may be longer than the shortest route.</p><button type="button" disabled={routeChoiceBusy} onClick={()=>chooseRoute(true)}>{routeChoiceBusy?"Finding shortest route…":"Choose shortest qualifying route instead"}</button></div>}
+              {j.state==="active"&&preferShortest&&<div className="routeChoice" role="status"><p>{routeChoiceMessage||`Shortest qualifying route selected · ${(route?.distance/1000).toFixed(2)} km planned · ${j.targetKm} km target. This route may pass through the reported segment.`}</p><button type="button" disabled={routeChoiceBusy} onClick={()=>chooseRoute(false)}>{routeChoiceBusy?"Restoring route…":"Use road-rated route instead"}</button></div>}
+              {routeChoiceMessage&&(!preferShortest||routeChoiceBusy)&&<p className="routeChoiceMessage" role="status">{routeChoiceMessage}</p>}
               {j.state === "active" && j.mode === "walk" && <section className="slab">
                 <h3>Report a road problem</h3>
                 <p>Tap a highlighted road segment on the map, choose what you found, then submit. The report affects only that segment.</p>
@@ -313,7 +356,7 @@ export function Journey() {
                     setRoute(undefined);
                     setOrigin(point);
                   })}>Preview from my location</button>
-                  <button type="button" disabled={a.busy} onClick={()=>a.run(async()=>{d.set(await api(path+"/simulate",{}));setMessage("Walk simulated. Confirm arrival when ready.")})}>Simulate arrival</button>
+                  <button type="button" disabled={a.busy} onClick={()=>a.run(async()=>{d.set(await api(path+"/simulate",plannedRoutePayload(route)));setMessage("Walk simulated. Confirm arrival when ready.")})}>Simulate arrival</button>
                   <button className="warm" disabled={a.busy} onClick={()=>a.run(start)}>Start journey</button>
                 </div>
               </>}
@@ -508,6 +551,18 @@ export function Reward() {
             <strong>{j.title}</strong>
           </div>
           <p><Footprints/> {j.targetKm} km goal · {(j.distance/1000).toFixed(2)} km walked</p>
+          {j.walkSession?.averageSpeedKmh!==undefined && <p><Footprints/> Average walking speed: {j.walkSession.averageSpeedKmh.toFixed(1)} km/h{j.verification?.simulated?' · simulated walk':''}</p>}
+          {j.verification && <section className="walkVerification" aria-label="Walking verification assessment">
+            <div className="verificationHead"><strong>{j.verification.status}</strong><span>Risk assessment · {j.verification.score}/100</span></div>
+            <p>GPS signals can be inaccurate and cannot prove walking on their own. This result is used for review, not as an automatic penalty.</p>
+            <div className="verificationSignals">
+              <span>Route adherence <b>{j.verification.signals.routeAdherence===null?'Not enough route data':`${Math.round(j.verification.signals.routeAdherence*100)}%`}</b></span>
+              <span>Distance consistency <b>{j.verification.signals.distanceConsistency===null?'Not available':`${Math.round(j.verification.signals.distanceConsistency*100)}%`}</b></span>
+              <span>Destination proximity <b>{j.verification.destinationDistanceM===null?'No reliable fix':`${j.verification.destinationDistanceM} m away`}</b></span>
+              <span>Session integrity <b>{Math.round(j.verification.signals.sessionIntegrity*100)}%</b></span>
+              <span>Accepted GPS updates <b>{j.verification.sampleCount}</b></span>
+            </div>
+          </section>}
           <details className="couponTerms"><summary>Coupon terms</summary>
             <p>{j.terms.replace(" Counter pickup remains available as an accessible alternative.","")}</p>
           </details>

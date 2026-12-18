@@ -1,4 +1,6 @@
 .weekly {max-width:1000px;margin:auto}
+.simulatedLeaderboardNote{margin:32px 0 12px;padding:14px 16px;border:1px solid var(--edge);border-radius:14px;background:var(--panel2);color:var(--muted);font-size:13px;line-height:1.5}
+.simulatedLeaderboardNote strong{color:var(--fg)}
 .myWeek,.standings li {display:flex;align-items:center;gap:14px;border-radius:18px}
 .myWeek {justify-content:space-between;flex-wrap:wrap;padding:24px;background:#123f32;color:#fff9ec;margin:24px 0}
 .myWeek strong {font-size:22px}

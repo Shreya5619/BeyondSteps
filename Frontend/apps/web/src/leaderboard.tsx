@@ -1,6 +1,6 @@
 import { Crown, Trophy, TicketPercent } from "lucide-react";
 import { Link } from "react-router-dom";
-import { demo, useData } from "./client";
+import { useData } from "./client";
 import { Notice } from "./discover";
 import "./leaderboard.css";
 
@@ -23,14 +23,13 @@ const date = (ms:number) => new Date(ms).toLocaleDateString("en-IN",{
 export function Leaderboard(){
   const {value:week,error}=useData<Week>("/leaderboard/weekly");
   if(!week)return error?<Notice message={error}/>:<div className="skeleton"/>;
-  const rows=demo?[...week.leaders,...examples].sort((a,b)=>b.distance-a.distance):week.leaders;
-  const rank=demo?rows.findIndex(r=>r.name==="You")+1:week.rank;
+  const rows=[...examples,{name:"You",distance:week.distance}].sort((a,b)=>b.distance-a.distance);
+  const rank=rows.findIndex(r=>r.name==="You")+1;
   const gap=(rows[9]?.distance??0)-week.distance;
   return <div className="weekly">
     <span className="eyebrow"><Trophy/> {date(week.start)} – {date(week.start+6*86400000)}</span>
     <h1>Walking <em>leaderboard</em></h1>
-    <p>Completed walks count until Sunday night. Rankings reset every Monday at midnight IST.
-      {demo && " Demo rankings include sample walkers."}</p>
+    <p>Completed walks count until Sunday night. Rankings reset every Monday at midnight IST.</p>
     <div className="myWeek">
       <div><strong>{rank?"#"+rank+" · ":""}{km(week.distance)} this week</strong>
         <div>{rank&&rank<=10?"You’re in the top 10!":gap>=0&&rows.length>=10?
@@ -57,5 +56,6 @@ export function Leaderboard(){
         <h3>{offer}</h3>{description}
       </article>)}
     </div>
+    <p className="simulatedLeaderboardNote" role="note"><strong>This is a simulated leaderboard.</strong> Sample walker names and competitor distances are illustrative; your own distance shows your completed walks this week.</p>
   </div>
 }

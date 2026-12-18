@@ -1,4 +1,4 @@
-import {feedback,intelligence} from './roads'
+import {feedback,intelligence,pastRoutes} from './roads'
 import {z} from 'zod'
 import {randomUUID} from 'node:crypto'
 import {Engine,Problem,customerView,hash,fail,fixSchema,write} from './engine'
@@ -7,7 +7,7 @@ import {conditions,route} from './providers'
 import {venues,menuForVenue,type VenueRecord} from '../../packages/contracts/catalog'
 import {CloudStore,type Store} from './store'
 import {signedPhotoUrl,uploadRestaurantPhoto} from './photos'
-export type RequestInfo={path:string,method:string,headers:Record<string,string|undefined>,body?:string,actor?:string,query?:Record<string,string|undefined>}
+export type RequestInfo={path:string,method:string,headers:Record<string,string|undefined>,body?:string,actor?:string,admin?:boolean,query?:Record<string,string|undefined>}
 async function presentVenue(e:Engine,v:VenueRecord){if(e.space.startsWith("demo:")&&v.id.startsWith("restaurant-"))v={...v,imageUrl:(await e.db.get(e.key("photos"),v.id))?.data.url};const withMenu={...v,menuItems:menuForVenue(v)};return v.imageKey?{...withMenu,imageUrl:await signedPhotoUrl(v.imageKey)}:withMenu}
 export async function dispatch(db:Store,req:RequestInfo){const requestId=randomUUID()
  try{if(req.method==='OPTIONS')return {statusCode:204,body:''}
@@ -21,6 +21,7 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  let input:any={};if(req.body){try{input=JSON.parse(req.body)}catch{fail(400,'BAD_JSON','Invalid JSON.')}if(!input||typeof input!=='object'||Array.isArray(input))fail(422,'BAD_INPUT','Expected a JSON object.')}
  const q=req.query??{},pieces=path.split('/'),id=pieces[2],action=pieces[3];let result:unknown
  if((path==='/roads'||path==='/merchant/roads')&&method==='GET')result=await intelligence(e)
+ else if(path==='/roads/past-routes'&&method==='GET'){if(demo?req.headers['x-demo-role']!=='admin':!req.admin)fail(403,'ADMIN_REQUIRED','Past route GPS requires an administrator account.');result=await pastRoutes(e)}
  else if((path==='/roads/photo'||path==='/merchant/roads/photo')&&method==='GET')result=(await db.get(e.key('roadPhotos#'+hash(e.space+":"+e.user)),z.string().uuid().parse(q.id)))?.data??{}
  else if(path==='/venues'&&method==='GET'){const rows=await db.list('catalog#venues'),existing=new Set(rows.map(r=>r.sk)),missing=venues.filter(v=>!existing.has(v.id));if(missing.length)await db.commit(missing.map(v=>write('catalog#venues',v.id,undefined,v)));const records=await db.list('catalog#venues');result=await Promise.all(records.map(r=>r.data as VenueRecord).filter(v=>!q.area||v.area===q.area).map(v=>presentVenue(e,v)))}
  else if(path==='/leaderboard/weekly'&&method==='GET'){
@@ -41,7 +42,7 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  else if(path==='/leaderboard'&&method==='GET'){const totals=new Map<string,number>();for(const {data:j} of await db.list(e.key('journeys')))if(j.distance>0)totals.set(j.user,(totals.get(j.user)??0)+j.distance);result=[...totals].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([user,distance])=>({name:user===actor?'You':'Walker '+hash(user).slice(0,6),distance}))}
  else if(path==='/offers'&&method==='GET')result=(await e.offers()).filter(o=>o.status==='active'&&o.end>e.now()&&o.start<=e.now()&&o.remaining>0)
  else if(path==='/conditions'&&method==='GET')result=await conditions(e,q.area??'Indiranagar')
- else if(path==='/routes/preview'&&method==='POST')result=await route(e,venueId.parse(input.venue),fixSchema.pick({lat:true,lon:true}).parse(input.from),z.number().min(0).max(4).optional().parse(input.targetKm),z.string().max(128).optional().parse(input.avoidSegment))
+ else if(path==='/routes/preview'&&method==='POST')result=await route(e,venueId.parse(input.venue),fixSchema.pick({lat:true,lon:true}).parse(input.from),z.number().min(0).max(4).optional().parse(input.targetKm),z.string().max(128).optional().parse(input.avoidSegment),z.boolean().optional().parse(input.preferShortest)??false)
  else if(path==='/journeys'&&method==='POST')result={id:await e.reserve(z.string().max(80).parse(input.offer),'walk',z.string().uuid().parse(req.headers['idempotency-key']),z.object({preorder:z.boolean().optional(),share:z.boolean().optional(),preorderItems:z.array(z.object({id:z.string().max(100),quantity:z.number().int().min(1).max(20)})).max(20).optional()}).parse(input))}
  else if(pieces[1]==='journeys'&&id){await e.owned(id);await e.expire(id)
  if(method==='GET'&&!action)result=customerView((await e.owned(id)).data)
@@ -49,6 +50,7 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  else if(method==='POST'&&action==='delete')result=await e.deleteCoupon(id)
  else if(method==='POST'&&action==='feedback')result=await feedback(e,id,input,true)
  else if(method==='POST'&&action==='token')result=await e.token(id)
+ else if(method==='POST'&&['start','simulate'].includes(action))result=customerView(await e.change(id,action,input))
  else if(method==='POST'&&action==='preorder')result=customerView(await e.preorder(id,z.array(z.object({id:z.string().max(100),quantity:z.number().int().min(1).max(20)})).max(20).parse(input.items)))
  else if(method==='POST'&&action)result=customerView(await e.change(id,action,action==='samples'?input.samples:action==='sharing'?input.share:input.mode))
  else fail(404,'NOT_FOUND','Unknown journey action.')}
@@ -85,5 +87,5 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  return {statusCode:problem.status,body:JSON.stringify({message:problem.message,code:problem.code,requestId})}}}
 export async function handler(event:any){const db=new CloudStore(process.env.TABLE!)
  if(event.source==='aws.events'){await Promise.all([sweep(db),...['Indiranagar','Koramangala'].map(area=>conditions(new Engine(db,'live','worker'),area))]);return}
- const res=await dispatch(db,{path:event.rawPath,method:event.requestContext.http.method,actor:event.requestContext.authorizer?.jwt?.claims?.sub,headers:event.headers??{},body:event.body,query:event.queryStringParameters});return {...res,headers:{'content-type':'application/json','cache-control':'no-store'}}}
+ const claims=event.requestContext.authorizer?.jwt?.claims??{},groups=claims['cognito:groups'];const res=await dispatch(db,{path:event.rawPath,method:event.requestContext.http.method,actor:claims.sub,admin:Array.isArray(groups)&&groups.includes('beyondsteps-admins'),headers:event.headers??{},body:event.body,query:event.queryStringParameters});return {...res,headers:{'content-type':'application/json','cache-control':'no-store'}}}
 export async function sweep(db:Store){for(const r of await db.list('due'))if(r.data.expires<=Date.now())await new Engine(db,r.data.space,'worker').expire(r.data.id)}

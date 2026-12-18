@@ -111,6 +111,14 @@
         }
       }
     },
+    "AdminGroup": {
+      "Type": "AWS::Cognito::UserPoolGroup",
+      "Properties": {
+        "GroupName": "beyondsteps-admins",
+        "Description": "Authorized access to platform administration and walker GPS history.",
+        "UserPoolId": {"Ref": "Pool"}
+      }
+    },
     "Domain": {
       "Type": "AWS::Cognito::UserPoolDomain",
       "Properties": {

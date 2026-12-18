@@ -240,7 +240,7 @@ export function Home() {
           </div>
           <Notice message={error}/>
         </section>
-        <section><small>Admin</small><h2>Road Intelligence</h2><p>Review reported road segments and route scores.</p><button onClick={()=>{sessionStorage.setItem("adminPreview","true");location.assign("/admin/roads")}}>Open admin dashboard</button></section>
+        <section><small>Admin</small><h2>Road Intelligence</h2><p>Review reported road segments and completed walking sessions.</p><button onClick={()=>{if(auth)enter("admin",false);else{sessionStorage.setItem("adminPreview","true");location.assign("/admin/roads")}}}>Open admin dashboard</button></section>
       </div>
     </>
   );
