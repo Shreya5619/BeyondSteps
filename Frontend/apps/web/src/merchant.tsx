@@ -395,7 +395,10 @@ function VenueSettings({ venue }: { venue: string }) {
             e.preventDefault();
             const data = Object.fromEntries(new FormData(e.currentTarget));
             a.run(async () => {
-              await api("/merchant/profile", { venue, ...data, lat:Number(data.lat), lon:Number(data.lon), stepFree:data.stepFree === "true", food:data.food }, undefined, "PUT");
+              let imageKey:string|undefined;
+              const photo=(e.currentTarget.elements.namedItem("photo") as HTMLInputElement)?.files?.[0];
+              if(photo){if(photo.size>5*1024*1024||!["image/jpeg","image/png","image/webp"].includes(photo.type))throw Error("Choose a JPG, PNG or WebP image under 5 MB.");const encoded=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]??"");reader.onerror=()=>reject(Error("Could not read the selected image."));reader.readAsDataURL(photo)});imageKey=(await api<{imageKey:string}>("/merchant/photo",{contentType:photo.type,data:encoded})).imageKey;}
+              await api("/merchant/profile", { venue, ...data, imageKey, lat:Number(data.lat), lon:Number(data.lon), stepFree:data.stepFree === "true", food:data.food }, undefined, "PUT");
               await api("/merchant/settings", { venue, hours:data.hours, access:data.access });
               setSaved(true);
             });
@@ -403,6 +406,7 @@ function VenueSettings({ venue }: { venue: string }) {
         >
           <label>Restaurant name<input required name="name" defaultValue={profile.value.name} /></label>
           <label>Description<textarea name="description" defaultValue={profile.value.description} /></label>
+          <label>Restaurant image<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" /></label>
           <label>Area<input required name="area" defaultValue={profile.value.area} /></label>
           <label>Address<input required name="address" defaultValue={profile.value.address} /></label>
           <label>Latitude<input required type="number" step="any" name="lat" defaultValue={profile.value.lat} /></label>

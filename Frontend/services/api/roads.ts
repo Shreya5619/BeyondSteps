@@ -127,9 +127,10 @@ export async function pastRoutes(e:Engine){
  // available to used (or be cleaned up by another lifecycle transition) after
  // the walk is finished, so filtering on the current state can hide valid
  // historical analytics from administrators.
- return rows.map(({data:j})=>j).filter((j:any)=>j.mode==='walk'&&Number.isFinite(j.completedAt)&&!['cancelled','expired'].includes(j.state))
-  .sort((a:any,b:any)=>b.completedAt-a.completedAt).slice(0,100).map((j:any)=>({
-   id:j.id.slice(-8).toUpperCase(),completedAt:j.completedAt,title:j.title,venue:j.venue,
+ const journeys=rows.map(({data:j})=>j).filter((j:any)=>j.mode==='walk'&&Number.isFinite(j.completedAt)&&!['cancelled','expired'].includes(j.state))
+  .sort((a:any,b:any)=>b.completedAt-a.completedAt).slice(0,100)
+ return Promise.all(journeys.map(async (j:any)=>{const venue=await e.venue(j.venue);return {
+   id:j.id.slice(-8).toUpperCase(),completedAt:j.completedAt,title:venue?.name??j.venue,venue:venue?.name??j.venue,
    distance:j.distance,targetKm:j.targetKm,simulated:!!j.simulated,
    verification:j.verification??null,walkSession:j.walkSession?{
     startedAt:j.walkSession.startedAt,endedAt:j.walkSession.endedAt,
@@ -139,5 +140,5 @@ export async function pastRoutes(e:Engine){
     maxGapSeconds:j.walkSession.maxGapSeconds,averageSpeedKmh:j.walkSession.averageSpeedKmh,
     track:j.walkSession.track??[]
    }:null,plannedRoute:j.plannedRoute??null
-  }))
+  }}))
 }

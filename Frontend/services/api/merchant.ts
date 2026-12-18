@@ -6,7 +6,7 @@ import {ownsRestaurantPhoto} from './photos'
 export const venueId=z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,79}$/)
 const menuItemInput=z.object({name:z.string().trim().min(2,'Dish names must contain at least 2 characters.').max(100),description:z.string().trim().max(300).default(''),price:z.number().min(0).max(100000),diet:z.array(z.enum(['Vegan','Vegetarian','Gluten-free'])).max(3),allergens:z.string().trim().max(300).default('')})
 const restaurantInput=z.object({food:z.enum(restaurantTypes).default('Restaurant'),name:z.string().trim().min(2).max(100),description:z.string().trim().max(500).default(''),area:z.string().trim().min(2).max(80),address:z.string().trim().min(4).max(200),hours:z.string().trim().min(2).max(100),lat:z.number().min(-90).max(90),lon:z.number().min(-180).max(180),stepFree:z.boolean(),demoPhoto:z.string().max(180000).regex(/^data:image\/webp;base64,UklGR[A-Za-z0-9+/]+=*$/).optional(),imageKey:z.string().min(1).max(200).optional(),menuItems:z.array(menuItemInput).min(1).max(40)})
-const restaurantUpdate=z.object({venue:venueId, name:z.string().trim().min(2).max(100),description:z.string().trim().max(500),area:z.string().trim().min(2).max(80),address:z.string().trim().min(4).max(200),hours:z.string().trim().min(2).max(100),lat:z.number().min(-90).max(90),lon:z.number().min(-180).max(180),stepFree:z.boolean(),food:z.enum(restaurantTypes)})
+const restaurantUpdate=z.object({venue:venueId, name:z.string().trim().min(2).max(100),description:z.string().trim().max(500),area:z.string().trim().min(2).max(80),address:z.string().trim().min(4).max(200),hours:z.string().trim().min(2).max(100),lat:z.number().min(-90).max(90),lon:z.number().min(-180).max(180),stepFree:z.boolean(),food:z.enum(restaurantTypes),imageKey:z.string().min(1).max(200).optional()})
 export const campaign=z.object({id:z.string().max(80).optional(),venue:venueId,title:z.string().trim().min(2).max(100),deal:z.string().trim().min(1).max(40),terms:z.string().trim().min(4).max(500),capacity:z.number().int().min(1).max(10000),targetKm:z.number().int().min(1).max(4).default(1),start:z.number().int().nonnegative(),end:z.number().int().positive(),status:z.enum(['active','paused','draft'])}).refine(v=>v.end>v.start,'End must follow the start.')
 export async function member(e:Engine,venue:string){if(!venues.some(v=>v.id===venue)&&!await e.db.get('catalog#venues',venue))fail(404,'VENUE_NOT_FOUND','Unknown restaurant.')
  if(e.space.startsWith('demo:')&&e.user==='counter')return
@@ -33,9 +33,9 @@ export async function publish(e:Engine,input:unknown){const v=campaign.parse(inp
  const data={...v,id,inventoryDay:e.day(),remaining:v.capacity-allocated,targetKm:v.targetKm,discountPercent:Number(v.deal.match(/(\d+(?:\.\d+)?)\s*%/)?.[1]??0)};return [data,[write(e.key('offers'),id,existing?.row,data)]]})
 }
 export async function updateRestaurant(e:Engine,input:unknown){
- const v=restaurantUpdate.parse(input);await member(e,v.venue);if(venues.some(x=>x.id===v.venue))fail(422,'BUILT_IN_VENUE','Built-in restaurants cannot be edited.')
+ const v=restaurantUpdate.parse(input);await member(e,v.venue);if(venues.some(x=>x.id===v.venue))fail(422,'BUILT_IN_VENUE','Built-in restaurants cannot be edited.');if(v.imageKey&&!ownsRestaurantPhoto(e.user,v.imageKey))fail(403,'PHOTO_OWNER','Upload the restaurant image with this account.')
  const row=await e.db.get('catalog#venues',v.venue);if(!row)fail(404,'VENUE_NOT_FOUND','Unknown restaurant.')
- const old=row.data as VenueRecord;const profile={...old,name:v.name,description:v.description,area:v.area,address:v.address,hours:v.hours,lat:v.lat,lon:v.lon,stepFree:v.stepFree,food:v.food};
+ const old=row.data as VenueRecord;const profile={...old,name:v.name,description:v.description,area:v.area,address:v.address,hours:v.hours,lat:v.lat,lon:v.lon,stepFree:v.stepFree,food:v.food,...(v.imageKey?{imageKey:v.imageKey}: {})};
  if(!await e.db.commit([write('catalog#venues',v.venue,row,profile)]))fail(409,'BUSY','Restaurant changed. Reload and try again.')
  return profile
 }

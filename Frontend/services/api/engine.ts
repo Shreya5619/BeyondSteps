@@ -132,7 +132,17 @@ export class Engine{
      if(j.distance<j.targetKm*1000)fail(422,'DISTANCE_REQUIRED','Keep walking to reach the selected coupon distance.')
      const session=j.walkSession??{startedAt:j.startedAt??j.created,receivedFixes:0,acceptedFixes:0,discardedFixes:0,implausibleFixes:0,highSpeedFixes:0,accurateFixes:0,accuracyTotal:0,maxGapSeconds:0,routeChecks:0,routeAdherentFixes:0}
      const destinationDistanceM=j.last?Math.round(metres(j.last,dest)):null
-     const routeAdherence=session.routeChecks?session.routeAdherentFixes/session.routeChecks:null
+     // Weight adherence by travelled GPS distance rather than sample count.
+     // Dense samples around one small area must not make a mostly off-route
+     // walk look compliant.
+     const track=session.track??[]
+     let routeDistance=0,adherentDistance=0
+     if(j.plannedRoute?.length&&track.length>1)for(let i=1;i<track.length;i++){
+      const previous=track[i-1],current=track[i],segment=metres(previous,current)
+      routeDistance+=segment
+      if(distanceToPlannedRoute({lat:(previous.lat+current.lat)/2,lon:(previous.lon+current.lon)/2,accuracy:current.accuracy,time:current.time},j.plannedRoute)<=120)adherentDistance+=segment
+     }
+     const routeAdherence=routeDistance>0?adherentDistance/routeDistance:session.routeChecks?session.routeAdherentFixes/session.routeChecks:null
      const distanceConsistency=j.plannedDistance?Math.max(0,1-Math.min(1,Math.abs(Math.log(Math.max(.01,j.distance/j.plannedDistance))/Math.log(3)))):null
      const destinationProximity=destinationDistanceM===null?0:Math.max(0,1-Math.max(0,destinationDistanceM-35)/250)
      const sampleQuality=Math.min(1,session.acceptedFixes/8)
@@ -140,12 +150,21 @@ export class Engine{
      const continuityQuality=session.acceptedFixes>1?Math.max(0,1-session.maxGapSeconds/600):0
      const freshnessQuality=j.last&&now-j.last.time<=120000?1:j.last&&now-j.last.time<=600000?.5:0
      const sessionIntegrity=.3*sampleQuality+.25*accuracyQuality+.2*continuityQuality+.25*freshnessQuality
-     const factors=[{value:routeAdherence,weight:.3},{value:distanceConsistency,weight:.25},{value:destinationProximity,weight:.3},{value:sessionIntegrity,weight:.15}].filter((factor):factor is {value:number,weight:number}=>factor.value!==null)
+     // Route adherence is intentionally a minor signal: walkers may choose a
+     // different safe route. Completion, destination proximity and trustworthy
+     // GPS/session data carry most of the score.
+     const factors=[{value:routeAdherence,weight:.1},{value:distanceConsistency,weight:.25},{value:destinationProximity,weight:.35},{value:sessionIntegrity,weight:.3}].filter((factor):factor is {value:number,weight:number}=>factor.value!==null)
      const score=Math.round(100*factors.reduce((sum,f)=>sum+f.value*f.weight,0)/factors.reduce((sum,f)=>sum+f.weight,0))
      const status=j.simulated?'Needs additional verification':score>=75&&destinationDistanceM!==null&&destinationDistanceM<=100&&session.acceptedFixes>=4?'Verified':score>=40?'Needs additional verification':'Not verified'
      const durationSeconds=Math.max(1,(now-(j.startedAt??session.startedAt))/1000)
      j.walkSession={...session,endedAt:now,averageSpeedKmh:Math.round(j.distance/durationSeconds*3.6*10)/10}
-     j.verification={status,score,assessedAt:now,destinationDistanceM,signals:{routeAdherence,distanceConsistency,destinationProximity:Math.round(destinationProximity*100)/100,sessionIntegrity:Math.round(sessionIntegrity*100)/100},sampleCount:session.acceptedFixes,simulated:!!j.simulated}
+     ;(j as any).verification={status,score,assessedAt:now,destinationDistanceM,signals:{routeAdherence,distanceConsistency,destinationProximity:Math.round(destinationProximity*100)/100,sessionIntegrity:Math.round(sessionIntegrity*100)/100},breakdown:[
+      {label:'Route adherence',points:Math.round((routeAdherence??0)*10),max:10},
+      {label:'Distance consistency',points:Math.round((distanceConsistency??0)*25),max:25},
+      {label:'Destination proximity',points:Math.round(destinationProximity*35),max:35},
+      {label:'GPS signal quality',points:Math.round(accuracyQuality*10),max:10},
+      {label:'Session integrity',points:Math.round(sessionIntegrity*20),max:20}
+     ],sampleCount:session.acceptedFixes,simulated:!!j.simulated}
      j.state='available';j.completedAt=now;j.distanceLeft=0;delete j.last
     }else fail(404,'NOT_FOUND','Unknown action.')
    }

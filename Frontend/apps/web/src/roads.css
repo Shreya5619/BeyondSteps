@@ -36,6 +36,7 @@
 .verificationPill{border-radius:999px;padding:7px 11px;background:#ecf5ef;color:#226142;font-weight:700;font-size:.85rem}
 .pastRouteFacts{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:9px;margin:16px 0}
 .pastRouteFacts strong{font-size:1.08rem;color:#173c2b}
+.verificationBreakdown{margin:16px 0;padding:16px;border:1px solid #dfe9e3;border-radius:15px;background:#fbfdfb}.verificationBreakdownHead{display:flex;justify-content:space-between;gap:12px;align-items:center}.verificationBreakdownHead h4{margin:5px 0 14px;font-size:1.7rem;color:#164d34}.verificationBreakdownRow{display:grid;grid-template-columns:1fr auto;gap:5px 12px;align-items:center;padding:9px 0;border-top:1px solid #e8efea}.verificationBreakdownRow span{font-size:.9rem;color:#4f6759}.verificationBreakdownRow strong{color:#173c2b}.verificationBreakdownRow meter{grid-column:1/-1;width:100%;height:7px;accent-color:#159961}.verificationBreakdown>p{margin:12px 0 0;color:#687a70;font-size:.78rem}
 .pastTrace{padding:8px;border:1px solid #e3ebe6;border-radius:14px;background:#fbfdfb}
 .pastTrace svg{width:100%;height:auto;max-height:300px}
 .pastTrace small{display:flex;align-items:center;gap:7px;color:#53685b;padding:4px 8px}
@@ -48,3 +49,4 @@
 .pastSignalGrid>div{display:flex;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;background:#f4f7f5;font-size:.85rem}
 .pastRouteDisclaimer{padding:12px;border-left:3px solid #d4a444;background:#fffaf0;color:#6b5a34;font-size:.86rem}
 @media(max-width:720px){.pastRoutesLayout{grid-template-columns:1fr}.pastRouteList{grid-template-columns:repeat(auto-fit,minmax(190px,1fr));max-height:240px}}
+@media(max-width:560px){.roads form.slab{display:grid;grid-template-columns:1fr;gap:12px;padding:14px}.roads form.slab label{min-width:0;width:100%}.roads form.slab input,.roads form.slab select{box-sizing:border-box;width:100%;min-height:42px}.roads form.slab button{width:100%;min-height:42px}.roads form.slab button+button{margin-top:0}.roads .adminTabs{width:100%;box-sizing:border-box}.roads .adminTabs button{min-width:0;white-space:normal}.roads .roadGrid{grid-template-columns:1fr}.roads .road-report-map{height:230px}}
