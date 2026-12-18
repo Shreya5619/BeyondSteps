@@ -220,7 +220,6 @@ export function Home() {
             <button onClick={()=>enter("customer",true)}>Create account <ArrowUpRight/></button>
             <button onClick={()=>enter("customer",false)}>Sign in</button>
           </div>
-          <Link to="/demo">Explore the demo →</Link>
           <Notice message={error}/>
         </section>
         <img src="/art/walk.png" alt="A walker following a route to a leafy Bengaluru café"/>

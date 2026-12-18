@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto'
 import {z} from 'zod'
-import {type Engine,fail,hash,write} from './engine'
+import {Engine,fail,hash,write} from './engine'
 import {restaurantTypes,initialOffers,venues,type Offer,type VenueRecord} from '../../packages/contracts/catalog'
 import {ownsRestaurantPhoto} from './photos'
 export const venueId=z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,79}$/)
@@ -33,18 +33,23 @@ export async function publish(e:Engine,input:unknown){const v=campaign.parse(inp
 }
 export async function redeem(e:Engine,venue:string,token:string,confirm:boolean){
  await member(e,venue);const h=hash(z.string().regex(/^[A-F0-9]{24}$/,'Enter the complete coupon code.').parse(token.trim().toUpperCase()))
- const ref=await e.db.get(e.key('tokens'),h);if(!ref)fail(404,'INVALID_CODE','Coupon code not recognized.')
- return e.atomic(async()=>{const r=await e.raw(ref.data.id),j=r.data
+ let ref=await e.db.get(e.key('tokens'),h),space=e.space
+ if(!ref&&e.space.startsWith('demo:')){ref=await e.db.get('demo-global#tokens',h);if(ref?.data.space)space=ref.data.space}
+ if(!ref)fail(404,'INVALID_CODE','Coupon code not recognized. Check that the visitor is using the counter link for this demo, then refresh the coupon code.')
+ const owner=new Engine(e.db,space,space.startsWith('demo:')?'guest':e.user,e.now)
+ return e.atomic(async()=>{const r=await owner.raw(ref!.data.id),j=r.data
  if(j.venue!==venue)fail(403,'WRONG_VENUE','This coupon belongs to a different venue.')
  if(j.state==='used')fail(409,'ALREADY_REDEEMED','This coupon has already been redeemed.')
  if(j.state!=='available'||j.hash!==h||!j.tokenEnd||j.tokenEnd<=e.now()||j.expires<=e.now())fail(409,'TOKEN_EXPIRED','Coupon expired or replaced. Ask for a refreshed code.')
  const preview={title:j.title,deal:j.deal,terms:j.terms,mode:j.mode,redeemed:confirm}
  if(!confirm)return [preview,[]]
- const lock=await e.db.get(e.key('locks#'+j.user),j.offer),due=await e.db.get('due',e.space+'|'+j.id)
- const changes=[write(e.key('journeys'),j.id,r,{...j,state:'used',last:undefined}),write(e.key('redemptions#'+venue),j.id,undefined,{offer:j.offer,at:e.now(),by:e.user})]
+ const lock=await e.db.get(owner.key('locks#'+j.user),j.offer),due=await e.db.get('due',space+'|'+j.id)
+ const changes=[write(owner.key('journeys'),j.id,r,{...j,state:'used',redeemedAt:e.now(),last:undefined}),write(e.key('redemptions#'+venue),j.id,undefined,{offer:j.offer,at:e.now(),by:e.user})]
  if(lock?.data.id===j.id)changes.push(write(lock.pk,lock.sk,lock));if(due)changes.push(write('due',due.sk,due))
+ const localToken=await e.db.get(owner.key('tokens'),h),globalToken=space.startsWith('demo:')?await e.db.get('demo-global#tokens',h):undefined
+ if(localToken)changes.push(write(localToken.pk,localToken.sk,localToken));if(globalToken)changes.push(write(globalToken.pk,globalToken.sk,globalToken))
  return [preview,changes]})
 }
 export async function dashboard(e:Engine,venue:string){await member(e,venue);const visits=await e.db.list(e.key('visits#'+venue))
  const journeys=await Promise.all(visits.map(async r=>{await e.expire(r.sk);return e.raw(r.sk)}));const offers=(await e.offers()).filter(o=>o.venue===venue)
- return offers.map(o=>{const js=journeys.filter(j=>j.data.offer===o.id),orders=js.filter(j=>j.data.order),open=orders.filter(j=>!['cancelled','expired'].includes(j.data.state));return {...o,reservations:js.length,used:js.filter(j=>j.data.state==='used').length,arrivals:js.filter(j=>j.data.completedAt||(['available','used'].includes(j.data.state)&&j.data.mode==='walk')).length,preorders:orders.length,placed:open.filter(j=>j.data.order?.status==='Placed').length,preparing:open.filter(j=>j.data.order?.status==='Preparing').length,ready:open.filter(j=>j.data.order?.status==='Ready').length,sharedWalkers:js.filter(j=>j.data.share&&j.data.last).length,totalWalkDistance:js.reduce((n,j)=>n+j.data.distance,0),avgDistanceLeft:js.filter(j=>j.data.distanceLeft!==undefined).reduce((n,j)=>n+(j.data.distanceLeft??0),0)/(js.filter(j=>j.data.distanceLeft!==undefined).length||1)}})}
+ return offers.map(o=>{const js=journeys.filter(j=>j.data.offer===o.id),orders=js.filter(j=>j.data.order),open=orders.filter(j=>!['cancelled','expired'].includes(j.data.state));return {...o,reservations:js.length,used:js.filter(j=>j.data.state==='used').length,arrivals:js.filter(j=>j.data.completedAt||(['available','used'].includes(j.data.state)&&j.data.mode==='walk')).length,reservationTimes:js.map(j=>j.data.created),startedTimes:js.filter(j=>j.data.startedAt||['active','available','used'].includes(j.data.state)).map(j=>j.data.startedAt??j.data.created),completedTimes:js.filter(j=>j.data.completedAt||(['available','used'].includes(j.data.state)&&j.data.mode==='walk')).map(j=>j.data.completedAt??j.data.created),redeemedTimes:js.filter(j=>j.data.redeemedAt||j.data.state==='used').map(j=>j.data.redeemedAt??j.data.completedAt??j.data.created),preorders:orders.length,placed:open.filter(j=>j.data.order?.status==='Placed').length,preparing:open.filter(j=>j.data.order?.status==='Preparing').length,ready:open.filter(j=>j.data.order?.status==='Ready').length,sharedWalkers:js.filter(j=>j.data.share&&j.data.last).length,totalWalkDistance:js.reduce((n,j)=>n+j.data.distance,0),avgDistanceLeft:js.filter(j=>j.data.distanceLeft!==undefined).reduce((n,j)=>n+(j.data.distanceLeft??0),0)/(js.filter(j=>j.data.distanceLeft!==undefined).length||1)}})}

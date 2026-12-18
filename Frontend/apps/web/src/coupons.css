@@ -20,6 +20,10 @@
   transition:border-color .16s,box-shadow .16s;
 }
 .walletPass {max-width:640px}
+.walletEntry{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;max-width:760px}
+.walletEntry .walletPass{max-width:none;width:100%}
+.deleteCoupon{display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;color:var(--muted)}
+.deleteCoupon:hover{color:#b33228;border-color:#b33228}
 .walletPass:hover, #coupons .couponChoice:hover {border-color:var(--green);box-shadow:0 5px 15px #113e3212}
 .offerStamp {
   display:grid;
@@ -81,6 +85,8 @@
 .passHead {margin:0 -20px 20px;padding:26px 18px;border-bottom:3px dashed #f9e9c7}
 .passHead h2 {font:bold 52px/1.1 Georgia,serif;color:#ffce81;margin:10px 0}
 @media(max-width:480px){
+  .walletEntry{grid-template-columns:minmax(0,1fr);gap:6px}
+  .deleteCoupon{justify-self:end}
   .walletPass,.venueMenu #coupons .couponChoice {
     grid-template-columns:76px minmax(0,1fr) auto;
     gap:9px;

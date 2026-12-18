@@ -5,7 +5,7 @@ import type {Row,Store,Change} from './store'
 export class Problem extends Error {constructor(public status:number,public code:string,message:string){super(message)}}
 export function fail(status:number,code:string,message:string):never {throw new Problem(status,code,message)}
 export type OrderItem={id:string,name:string,price:number,quantity:number}
-export type Journey={id:string,user:string,offer:string,venue:string,title:string,deal:string,terms:string,targetKm:number,mode:'walk'|'counter',state:'reserved'|'active'|'available'|'used'|'cancelled'|'expired',created:number,completedAt?:number,expires:number,end:number,distance:number,distanceLeft?:number,routeVerified?:boolean,areas?:Record<string,number>,areaPoints?:Record<string,{lat:number,lon:number,distance:number}>,reviewed?:boolean,speedFlag?:boolean,draft?:OrderItem[],order?:{items:OrderItem[],status:"Placed"|"Preparing"|"Ready"|"Collected"},share?:boolean,inventoryDay?:string,last?:Fix,hash?:string,tokenEnd?:number}
+export type Journey={id:string,user:string,offer:string,venue:string,title:string,deal:string,terms:string,targetKm:number,mode:'walk'|'counter',state:'reserved'|'active'|'available'|'used'|'cancelled'|'expired',created:number,startedAt?:number,completedAt?:number,redeemedAt?:number,expires:number,end:number,distance:number,distanceLeft?:number,routeVerified?:boolean,simulated?:boolean,areas?:Record<string,number>,areaPoints?:Record<string,{lat:number,lon:number,distance:number}>,reviewed?:boolean,speedFlag?:boolean,draft?:OrderItem[],order?:{items:OrderItem[],status:"Placed"|"Preparing"|"Ready"|"Collected"},share?:boolean,inventoryDay?:string,last?:Fix,hash?:string,tokenEnd?:number}
 export const fixSchema=z.object({lat:z.number().min(-90).max(90),lon:z.number().min(-180).max(180),accuracy:z.number().positive().max(10000),time:z.number().int().positive(),speed:z.number().nonnegative().optional()})
 export const hash=(s:string)=>createHash('sha256').update(s).digest('hex')
 export const write=(pk:string,sk:string,row:Row|undefined,data?:unknown):Change=>({pk,sk,before:row?.version??0,data})
@@ -49,6 +49,22 @@ export class Engine{
  }
  async raw(id:string){const r=await this.db.get(this.key('journeys'),id) as Row<Journey>|undefined;if(!r)fail(404,'NOT_FOUND','Journey not found.');return r}
  async owned(id:string){const r=await this.raw(id);if(r.data.user!==this.user)fail(403,'FORBIDDEN','This journey belongs to another visitor.');return r}
+ async deleteCoupon(id:string){
+  await this.owned(id);await this.expire(id)
+  const before=await this.owned(id),initial=before.data
+  const tokenHash=initial.hash
+  if(['reserved','active','available'].includes(initial.state))await this.release(id,'cancelled')
+  return this.atomic(async()=>{
+   const wallet=await this.db.get(this.key('wallet#'+this.user),id)
+   const changes:Change[]=[]
+   if(wallet)changes.push(write(wallet.pk,wallet.sk,wallet))
+   const localToken=tokenHash?await this.db.get(this.key('tokens'),tokenHash):undefined
+   const globalToken=tokenHash&&this.space.startsWith('demo:')?await this.db.get('demo-global#tokens',tokenHash):undefined
+   if(localToken)changes.push(write(localToken.pk,localToken.sk,localToken))
+   if(globalToken)changes.push(write(globalToken.pk,globalToken.sk,globalToken))
+   return [{deleted:!!wallet},changes]
+  })
+ }
  async preorder(id:string,requested:{id:string,quantity:number}[]){return this.atomic(async()=>{const r=await this.owned(id),j=r.data;if(!['reserved','active'].includes(j.state)||j.expires<=this.now())fail(409,'JOURNEY_CLOSED','This journey is no longer active.');if(j.order&&j.order.status!=='Placed')fail(409,'ORDER_STARTED','The restaurant has already started preparing this order.');const venue=await this.venue(j.venue);if(!venue)fail(404,'VENUE_NOT_FOUND','Restaurant unavailable.');const items=orderItems(venue,requested);if(!items.length)fail(422,'MENU_EMPTY','Select at least one dish.');const merged=[...(j.order?.items??j.draft??[])];for(const item of items){const old=merged.find(x=>x.id===item.id);if(old)old.quantity+=item.quantity;else merged.push(item)}const next=j.state==='reserved'?{...j,draft:merged}:{...j,order:{items:merged,status:'Placed' as const}};return [next,[write(this.key('journeys'),id,r,next)]]})}
  async release(id:string,state:'cancelled'|'expired'){return this.atomic(async()=>{
   const row=state==='cancelled'?await this.owned(id):await this.raw(id),j=row.data
@@ -66,11 +82,13 @@ export class Engine{
    else if(action==='erase'){delete j.last;delete j.areas;j.distance=0}
    else{
     if(j.expires<=now||!['reserved','active'].includes(j.state))fail(409,'JOURNEY_CLOSED','This journey is no longer active.')
+    if(action==='samples'&&j.simulated)fail(409,'SIMULATED','GPS tracking is paused for this simulated walk.')
     if(action==='start'){
      j.state='active'
+     j.startedAt??=now
      if(j.draft?.length){j.order={items:j.draft,status:'Placed'};delete j.draft}
     }
-    else if(action==='simulate'&&this.space.startsWith('demo:')&&j.mode==='walk'){const v=await this.venue(j.venue);if(!v)fail(404,'VENUE_NOT_FOUND','This journey belongs to an unavailable restaurant.');j.state='active';j.distance=Math.max(j.distance,j.targetKm*1000);j.distanceLeft=0;j.routeVerified=true;j.last={lat:v.lat,lon:v.lon,time:now,accuracy:8}}
+    else if(action==='simulate'&&j.mode==='walk'){const v=await this.venue(j.venue);if(!v)fail(404,'VENUE_NOT_FOUND','This journey belongs to an unavailable restaurant.');j.state='active';j.startedAt??=now;j.distance=Math.max(j.distance,j.targetKm*1000);j.distanceLeft=0;j.routeVerified=true;j.simulated=true;j.last={lat:v.lat,lon:v.lon,time:now,accuracy:8}}
     else if(action==='samples'){
      if(j.state!=='active'||j.mode!=='walk')fail(409,'START_REQUIRED','Start location recording first.')
      const dest=await this.venue(j.venue);if(!dest)fail(404,'VENUE_NOT_FOUND','This journey belongs to an unavailable restaurant.')
@@ -99,7 +117,9 @@ export class Engine{
  async token(id:string){await this.owned(id);await this.expire(id);return this.atomic(async()=>{
   const r=await this.owned(id),j=r.data;if(j.state!=='available'||j.expires<=this.now())fail(409,'REWARD_CLOSED','This coupon is no longer available.')
   const token=randomBytes(12).toString('hex').toUpperCase(),h=hash(token),expires=Math.min(this.now()+120000,j.expires)
-  return [{token,expires},[write(this.key('journeys'),id,r,{...j,hash:h,tokenEnd:expires}),write(this.key('tokens'),h,undefined,{id,ttl:Math.ceil(expires/1000)})]]
+  const changes=[write(this.key('journeys'),id,r,{...j,hash:h,tokenEnd:expires}),write(this.key('tokens'),h,undefined,{id,ttl:Math.ceil(expires/1000)})]
+  if(this.space.startsWith('demo:'))changes.push(write('demo-global#tokens',h,undefined,{id,space:this.space,ttl:Math.ceil(expires/1000)}))
+  return [{token,expires},changes]
  })}
 }
 export function customerView(j:Journey){const {user,hash,last,areas,areaPoints,tokenEnd,...safe}=j;return {...safe,sections:Object.entries(areas??{}).map(([key,distance])=>({key,distance,...areaPoints?.[key]})),accuracy:last?.accuracy??null}}

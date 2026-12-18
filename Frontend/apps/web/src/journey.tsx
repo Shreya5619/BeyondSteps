@@ -10,6 +10,7 @@ import {
   Sparkles,
   Ticket,
   Wallet as WalletIcon,
+  Trash2,
 } from "lucide-react";
 import { venues, menuForVenue, type VenueRecord } from "../../../packages/contracts/catalog";
 import { api, auth, demo, useData, useAction } from "./client";
@@ -19,10 +20,11 @@ const couponTime = (time:number) => new Date(time).toLocaleString("en-IN",{
   day:"numeric",month:"short",hour:"numeric",minute:"2-digit"
 });
 const statusLabels:Record<string,string> = {reserved:"Ready to start",active:"Walking",available:"Ready to redeem",used:"Redeemed",expired:"Expired",cancelled:"Cancelled"};
-function turnCue(instruction:string){const text=instruction.toLowerCase();if(text.includes('left'))return {icon:'↰',label:'Left'};if(text.includes('right'))return {icon:'↱',label:'Right'};if(text.includes('u-turn')||text.includes('uturn'))return {icon:'↶',label:'U-turn'};if(text.includes('arriv'))return {icon:'●',label:'Arrive'};return {icon:'↑',label:'Continue'}}
+function turnCue(instruction:string,type?:string,direction?:string){const text=(instruction+' '+(type??'')+' '+(direction??'')).toLowerCase();if(text.includes('u-turn')||text.includes('uturn'))return {icon:'↶',label:'Make a U-turn'};if(text.includes('left'))return {icon:'←',label:'Turn left'};if(text.includes('right'))return {icon:'→',label:'Turn right'};if(text.includes('arriv'))return {icon:'●',label:'Arrive'};if(text.includes('roundabout'))return {icon:'↻',label:'At the roundabout'};return {icon:'↑',label:'Straight ahead'}}
 export function Wallet() {
   const w = useData<any[]>("/wallet"),
     catalog = useData<VenueRecord[]>("/venues"),
+    action=useAction(),
     [tab, setTab] = useState("Current");
   const past = tab === "Past";
   const entries = w.value?.filter(j=>["expired","used","cancelled"].includes(j.state)===past);
@@ -40,7 +42,7 @@ export function Wallet() {
           </button>
         ))}
       </div>
-      <Notice message={w.error} />
+      <Notice message={w.error||action.error} />
       {entries?.length === 0 && (
         <div className="slab">
           <Ticket />
@@ -52,7 +54,7 @@ export function Wallet() {
       )}
       <div className="walletGrid">
         {entries?.map(j=>(
-          <Link className="walletPass" key={j.id} data-state={j.state}
+          <div className="walletEntry" key={j.id}><Link className="walletPass" data-state={j.state}
             to={(["available","used"].includes(j.state)?"/reward/":"/journey/")+j.id}>
             <strong className="offerStamp">{j.deal}</strong>
             <div>
@@ -64,7 +66,11 @@ export function Wallet() {
               <small>{past?"Added "+couponTime(j.created):"Expires "+couponTime(j.expires)}</small>
             </div>
             <ArrowRight/>
-          </Link>
+          </Link><button className="deleteCoupon" type="button" disabled={action.busy} aria-label={`Delete coupon for ${j.title}`} onClick={()=>{
+            const cancelUnused=["reserved","active","available"].includes(j.state);
+            if(!window.confirm(cancelUnused?"Delete this coupon? Its unused reservation will be cancelled and made available again.":"Delete this coupon from your wallet? Completed journey and restaurant records are retained."))return;
+            void action.run(async()=>{await api(`/journeys/${j.id}/delete`,{});w.reload()});
+          }}><Trash2 size={16}/> Delete</button></div>
         ))}
       </div>
       {!w.value && !w.error && <div className="skeleton" />}
@@ -159,7 +165,7 @@ export function Journey() {
     d.set(await api(path + "/start", {}));
   }
   useEffect(() => {
-    if (j?.state !== "active" || !visible) return;
+    if (j?.state !== "active" || !visible || j.simulated) return;
     if (!navigator.geolocation) {
       setMessage("GPS is unavailable on this device.");
       return;
@@ -195,7 +201,7 @@ export function Journey() {
       live = false;
       navigator.geolocation.clearWatch(watch);
     };
-  }, [path,j?.state,visible]);
+  }, [path,j?.state,j?.simulated,visible]);
   async function complete() {
     await api(path + "/complete", {});
     nav("/reward/" + id);
@@ -247,10 +253,11 @@ export function Journey() {
               {route && j.state === "active" && (
                 <>
                   <div className="navigation-banner" role="status">
-                    <strong>{route.steps?.[0]?.instruction ?? "Continue toward your destination"}</strong>
+                    <strong><b>{turnCue(route.steps?.[0]?.instruction??'',route.steps?.[0]?.type,route.steps?.[0]?.direction).icon}</b> {turnCue(route.steps?.[0]?.instruction??'',route.steps?.[0]?.type,route.steps?.[0]?.direction).label}</strong>
                     <span>{route.steps?.[0]?.distance ? `${Math.round(route.steps[0].distance)} m` : "Follow the route"} · ETA {route.durationSeconds ? `${Math.max(1, Math.round(route.durationSeconds / 60))} min` : "updating"}</span>
                   </div>
-                  <div className="turn-cues" aria-label="Upcoming walking directions">{(route.steps??[]).slice(0,3).map((step:any,i:number)=>{const cue=turnCue(step.instruction??'');return <span key={i} className={i===0?'currentTurn':''}><b>{cue.icon}</b> {cue.label}{step.distance?` · ${Math.round(step.distance)} m`:''}</span>})}</div>
+                  {j.mode==="walk"&&!j.simulated&&<button type="button" disabled={a.busy} onClick={()=>a.run(async()=>{d.set(await api(path+"/simulate",{}));setMessage("Walk simulated. Confirm arrival when ready.")})}>Simulate arrival</button>}
+                  <div className="turn-cues" aria-label="Upcoming walking directions">{(route.steps??[]).slice(1,4).map((step:any,i:number)=>{const cue=turnCue(step.instruction??'',step.type,step.direction);return <span key={i}><b>{cue.icon}</b> {cue.label}{step.distance?` · ${Math.round(step.distance)} m`:''}</span>})}</div>
                   <div className="compass" aria-label="Walking direction"><Compass style={{transform:`rotate(${heading ?? 0}deg)`}} /> {heading === null ? "Move to calibrate direction" : `${Math.round(heading)}° heading`}</div>
                   {j.speedFlag && <p className="warning">High speed detected. Please walk; vehicular-speed movement does not count toward the coupon.</p>}
                   <p>
@@ -299,14 +306,14 @@ export function Journey() {
                   {route.durationSeconds ? " · " + Math.ceil(route.durationSeconds/60) + " min" : ""} · {j.targetKm} km target
                   {!route.meetsTarget && " · Target route unavailable"}
                 </p>}
-                {route&&<div className="turn-cues" aria-label="Route directions preview">{(route.steps??[]).slice(0,3).map((step:any,i:number)=>{const cue=turnCue(step.instruction??'');return <span key={i}><b>{cue.icon}</b> {cue.label}{step.distance?` · ${Math.round(step.distance)} m`:''}</span>})}</div>}
+                {route&&<div className="turn-cues" aria-label="Route directions preview">{(route.steps??[]).slice(0,3).map((step:any,i:number)=>{const cue=turnCue(step.instruction??'',step.type,step.direction);return <span key={i}><b>{cue.icon}</b> {cue.label}{step.distance?` · ${Math.round(step.distance)} m`:''}</span>})}</div>}
                 <div className="actions">
                   <button disabled={a.busy} onClick={()=>a.run(async()=>{
                     const point=await locate();
                     setRoute(undefined);
                     setOrigin(point);
                   })}>Preview from my location</button>
-                  {demo&&<button type="button" disabled={a.busy} onClick={()=>a.run(async()=>{d.set(await api(path+"/simulate",{}));setMessage("Simulated arrival at "+v.name+".")})}>Simulate demo walk</button>}
+                  <button type="button" disabled={a.busy} onClick={()=>a.run(async()=>{d.set(await api(path+"/simulate",{}));setMessage("Walk simulated. Confirm arrival when ready.")})}>Simulate arrival</button>
                   <button className="warm" disabled={a.busy} onClick={()=>a.run(start)}>Start journey</button>
                 </div>
               </>}
@@ -353,20 +360,6 @@ export function Journey() {
                     completion or cancellation. Keep this tab visible to record.
                   </p>
                   <div className="actions">
-                    {j.state === "active" && demo && (
-                      <button
-                        disabled={a.busy}
-                        onClick={() =>
-                          a.run(async () => {
-
-                            d.set(await api(path + "/simulate", {}));
-                            setMessage("Simulated arrival at " + v.name + ".");
-                          })
-                        }
-                      >
-                        Simulate demo walk
-                      </button>
-                    )}
                     {j.state === "active" && <button
                       disabled={a.busy}
                       className="warm"

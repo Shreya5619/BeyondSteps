@@ -1,0 +1,46 @@
+.merchantAnalytics{margin:24px 0 30px;padding:22px;border:1px solid var(--edge);border-radius:22px;background:linear-gradient(145deg,color-mix(in srgb,var(--green) 7%,var(--panel)),var(--panel) 56%);box-shadow:0 16px 38px #102d2310}
+.analyticsHeading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin-bottom:18px}
+.analyticsHeading h2{margin:5px 0;font-size:clamp(23px,3vw,30px)}
+.analyticsHeading p,.analyticsPanelHead p{margin:0;color:var(--muted);font-size:14px}
+.analyticsKicker{font-size:10px;font-weight:800;letter-spacing:.12em;color:var(--green)}
+.livePill,.chartRange{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--edge);border-radius:999px;padding:7px 10px;font-size:11px;font-weight:750;color:var(--muted);white-space:nowrap}
+.livePill i{width:8px;height:8px;border-radius:50%;background:#25a567;box-shadow:0 0 0 4px #25a56720}
+.funnelMetrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 16px}
+.funnelMetric{--metric:#388c69;position:relative;overflow:hidden;display:grid;gap:5px;min-height:120px;padding:16px;border:1px solid var(--edge);border-radius:16px;background:var(--panel)}
+.funnelMetric::after{content:"";position:absolute;width:92px;height:92px;border-radius:50%;right:-32px;top:-37px;background:color-mix(in srgb,var(--metric) 13%,transparent)}
+.funnelMetric small{color:var(--muted);font-size:12px;font-weight:700}
+.funnelMetric strong{font-size:34px;line-height:1.1;color:var(--metric);font-variant-numeric:tabular-nums}
+.funnelMetric span{font-size:11px;color:var(--muted)}
+.funnelMetric.booked{--metric:#4278c4}.funnelMetric.started{--metric:#a070d5}.funnelMetric.completed{--metric:#168d77}.funnelMetric.redeemed{--metric:#dc8a28}
+.analyticsGrid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(270px,.85fr);gap:14px}
+.analyticsPanel{min-width:0;padding:18px;border:1px solid var(--edge);border-radius:17px;background:var(--panel)}
+.analyticsPanelHead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.analyticsPanelHead h3{margin:0 0 4px;font-size:17px}
+.analyticsPanelHead p{font-size:12px}
+.chartRange{padding:5px 8px;font-size:9px;letter-spacing:.06em}
+.chartLegend{display:flex;flex-wrap:wrap;gap:12px;margin:17px 0 8px}
+.chartLegend span{display:inline-flex;align-items:center;gap:5px;color:var(--muted);font-size:10px;font-weight:650}
+.chartLegend i,.chartBars i{--bar:#398d69;display:block;background:var(--bar);border-radius:5px 5px 2px 2px}
+.chartLegend i{width:8px;height:8px;border-radius:3px}
+.chartLegend i.booked,.chartBars i.booked{--bar:#5790dc}.chartLegend i.started,.chartBars i.started{--bar:#a578d5}.chartLegend i.completed,.chartBars i.completed{--bar:#35a58b}.chartLegend i.redeemed,.chartBars i.redeemed{--bar:#efa94c}
+.groupedChart{height:166px;display:flex;align-items:stretch;gap:clamp(4px,1vw,12px);padding:12px 2px 0;border-bottom:1px solid var(--edge)}
+.chartGroup{display:flex;flex:1;min-width:0;flex-direction:column;align-items:center;justify-content:flex-end;gap:7px}
+.chartBars{height:128px;width:100%;display:flex;align-items:flex-end;justify-content:center;gap:3px;padding:0 2px}
+.chartBars i{width:min(15%,13px);min-width:4px;min-height:2px;transition:height .35s ease;opacity:.92}
+.chartGroup small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:10px}
+.monthReport{grid-column:2;grid-row:1}
+.monthSummary{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:24px 0 18px}
+.monthSummary div{display:grid;gap:5px;padding:12px 9px;border-radius:12px;background:var(--highlight);text-align:center}
+.monthSummary small{font-size:10px;color:var(--muted)}
+.monthSummary strong{font-size:24px;color:var(--fg);font-variant-numeric:tabular-nums}
+.reportRates{display:grid;gap:9px}
+.reportRates span{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:12px}
+.reportRates b{color:var(--green)}
+.reportFootnote,.analyticsFootnote{color:var(--muted);font-size:11px;line-height:1.5}
+.reportFootnote{margin:17px 0 0;padding-top:12px;border-top:1px solid var(--edge)}
+.monthTrend{grid-column:1/-1}
+.monthlyChart{height:174px}
+.monthlyChart .chartBars{height:136px}
+.analyticsFootnote{margin:15px 2px 0}
+@media(max-width:760px){.analyticsGrid{grid-template-columns:1fr}.monthReport{grid-column:auto;grid-row:auto}.monthTrend{grid-column:auto}}
+@media(max-width:540px){.merchantAnalytics{padding:15px;margin-inline:-4px}.analyticsHeading{display:block}.livePill{margin-top:12px}.funnelMetrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.funnelMetric{min-height:108px;padding:12px}.funnelMetric strong{font-size:30px}.analyticsPanel{padding:14px}.chartLegend{gap:8px}.chartLegend span{font-size:9px}}

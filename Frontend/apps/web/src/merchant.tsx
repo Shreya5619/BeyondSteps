@@ -21,7 +21,8 @@ import {
 import { api, demo, room, useData, useAction } from "./client";
 import { Atlas, Notice } from "./discover";
 import { parseMapLocation } from "./location";
-type Stats = Offer & { used: number; reservations: number; arrivals: number; preorders:number; placed:number; preparing:number; ready:number; sharedWalkers:number; totalWalkDistance:number; avgDistanceLeft:number };
+import "./merchant-analytics.css";
+type Stats = Offer & { used: number; reservations: number; arrivals: number; reservationTimes:number[]; startedTimes:number[]; completedTimes:number[]; redeemedTimes:number[]; preorders:number; placed:number; preparing:number; ready:number; sharedWalkers:number; totalWalkDistance:number; avgDistanceLeft:number };
 function Redeem({ venue }: { venue: string }) {
   const [token, setToken] = useState(""),
     [preview, setPreview] = useState<any>(),
@@ -173,6 +174,46 @@ function CouponResults({rows}:{rows:Stats[]}){
   </section>
 }
 const date = (n: number) => new Date(n+19800000).toISOString().slice(0, 10);
+const istKey=(n:number)=>new Date(n+19800000).toISOString().slice(0,10);
+function DashboardAnalytics({rows}:{rows:Stats[]}){
+  const now=Date.now(),today=istKey(now),monthKey=today.slice(0,7);
+  const events={
+    booked:rows.flatMap(r=>r.reservationTimes??[]),
+    started:rows.flatMap(r=>r.startedTimes??[]),
+    completed:rows.flatMap(r=>r.completedTimes??[]),
+    redeemed:rows.flatMap(r=>r.redeemedTimes??[]),
+  };
+  const todayCounts=Object.fromEntries(Object.entries(events).map(([key,times])=>[key,times.filter(t=>istKey(t)===today).length])) as Record<keyof typeof events,number>;
+  const dayBase=new Date(now+19800000);dayBase.setUTCHours(0,0,0,0);
+  const week=Array.from({length:7},(_,i)=>{const d=new Date(dayBase);d.setUTCDate(d.getUTCDate()-(6-i));return {key:d.toISOString().slice(0,10),label:d.toLocaleDateString('en-IN',{weekday:'short',timeZone:'UTC'})}}).map(d=>({...d,booked:events.booked.filter(t=>istKey(t)===d.key).length,started:events.started.filter(t=>istKey(t)===d.key).length,completed:events.completed.filter(t=>istKey(t)===d.key).length,redeemed:events.redeemed.filter(t=>istKey(t)===d.key).length}));
+  const monthBase=new Date(now+19800000);monthBase.setUTCDate(1);monthBase.setUTCHours(0,0,0,0);
+  const months=Array.from({length:6},(_,i)=>{const d=new Date(monthBase);d.setUTCMonth(d.getUTCMonth()-(5-i));return {key:d.toISOString().slice(0,7),label:d.toLocaleDateString('en-IN',{month:'short',year:'2-digit',timeZone:'UTC'})}}).map(m=>({...m,booked:events.booked.filter(t=>istKey(t).slice(0,7)===m.key).length,started:events.started.filter(t=>istKey(t).slice(0,7)===m.key).length,completed:events.completed.filter(t=>istKey(t).slice(0,7)===m.key).length,redeemed:events.redeemed.filter(t=>istKey(t).slice(0,7)===m.key).length}));
+  const month=months.find(m=>m.key===monthKey)??{booked:0,started:0,completed:0,redeemed:0};
+  const weekMax=Math.max(1,...week.flatMap(d=>[d.booked,d.started,d.completed,d.redeemed]));
+  const monthMax=Math.max(1,...months.flatMap(m=>[m.booked,m.started,m.completed,m.redeemed]));
+  const funnel=[['Coupons booked',todayCounts.booked,'booked'],['Started walking',todayCounts.started,'started'],['Walks completed',todayCounts.completed,'completed'],['Redeemed',todayCounts.redeemed,'redeemed']] as const;
+  const legend=[['Booked','booked'],['Started','started'],['Completed','completed'],['Redeemed','redeemed']] as const;
+  return <section className="merchantAnalytics">
+    <div className="analyticsHeading"><div><span className="analyticsKicker">LIVE PERFORMANCE · IST</span><h2>Today’s customer journey</h2><p>Track coupons from booking through arrival and redemption.</p></div><span className="livePill"><i/> Updated every 15 sec</span></div>
+    <div className="funnelMetrics">{funnel.map(([label,value,tone],i)=><article className={'funnelMetric '+tone} key={label}><small>{label}</small><strong>{value}</strong><span>{i===0?'Today':`${todayCounts.booked?Math.round(value*100/todayCounts.booked):0}% of today’s bookings`}</span></article>)}</div>
+    <div className="analyticsGrid">
+      <article className="analyticsPanel"><div className="analyticsPanelHead"><div><h3>Weekly coupon distribution</h3><p>Daily funnel activity · last 7 days</p></div><span className="chartRange">7 DAYS</span></div>
+        <div className="chartLegend">{legend.map(([label,tone])=><span key={tone}><i className={tone}/>{label}</span>)}</div>
+        <div className="groupedChart weeklyChart" role="img" aria-label="Coupons booked, started, completed, and redeemed each day over the last seven days">{week.map(d=><div className="chartGroup" key={d.key} title={`${d.key} · ${d.booked} booked · ${d.started} started · ${d.completed} completed · ${d.redeemed} redeemed`}><div className="chartBars">{legend.map(([,tone])=>{const n=d[tone as keyof typeof d] as number;return <i key={tone} className={tone} style={{height:`${Math.max(n?7:2,100*n/weekMax)}%`}}/>})}</div><small>{d.label}</small></div>)}</div>
+      </article>
+      <article className="analyticsPanel monthReport"><div className="analyticsPanelHead"><div><h3>Monthly report</h3><p>Month to date · {new Date(now+19800000).toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'})}</p></div><span className="chartRange">MTD</span></div>
+        <div className="monthSummary"><div><small>Booked</small><strong>{month.booked}</strong></div><div><small>Completed</small><strong>{month.completed}</strong></div><div><small>Redeemed</small><strong>{month.redeemed}</strong></div></div>
+        <div className="reportRates"><span>Walk completion <b>{month.booked?Math.round(month.completed*100/month.booked):0}%</b></span><span>Booking to redemption <b>{month.booked?Math.round(month.redeemed*100/month.booked):0}%</b></span></div>
+        <p className="reportFootnote">Percentages compare this month’s events with bookings made this month.</p>
+      </article>
+      <article className="analyticsPanel monthTrend"><div className="analyticsPanelHead"><div><h3>Six month trend</h3><p>Bookings and outcomes by month</p></div><span className="chartRange">6 MONTHS</span></div>
+        <div className="chartLegend">{legend.map(([label,tone])=><span key={tone}><i className={tone}/>{label}</span>)}</div>
+        <div className="groupedChart monthlyChart" role="img" aria-label="Monthly booked, started, completed, and redeemed coupon totals over six months">{months.map(m=><div className="chartGroup" key={m.key} title={`${m.key} · ${m.booked} booked · ${m.started} started · ${m.completed} completed · ${m.redeemed} redeemed`}><div className="chartBars">{legend.map(([,tone])=>{const n=m[tone as keyof typeof m] as number;return <i key={tone} className={tone} style={{height:`${Math.max(n?7:2,100*n/monthMax)}%`}}/>})}</div><small>{m.label}</small></div>)}</div>
+      </article>
+    </div>
+    <p className="analyticsFootnote">Booked = coupon reservations · Started = walks in progress or later stages · Completed = distance goal reached · Redeemed = coupon used. Older records without event timestamps use their booking date.</p>
+  </section>
+}
 function Campaigns({
   venue,
   rows,
@@ -1111,8 +1152,9 @@ export function Merchant() {
           <VenueSettings key={activeVenue} venue={activeVenue} />
         ) : (
           <section className="slab">
-            <h2>Campaign performance</h2>
-            <p>All-time activity and current kitchen workload</p>
+            <h2>Restaurant performance</h2>
+            <p>Live customer funnel and campaign results</p>
+            <DashboardAnalytics rows={rows}/>
             <div className="metrics">
               {[
                 ["Reservations", total],

@@ -26,7 +26,7 @@ export async function route(e:Engine,venue:string,from:{lat:number,lon:number},t
   const legs=response.Routes?.[0]?.Legs
   if(!legs?.length||legs.some(l=>!l.Geometry?.LineString||l.Geometry.LineString.length<2||l.PedestrianLegDetails?.Summary?.Overview?.Distance===undefined))throw Error('Missing walking route geometry')
   const line=legs.flatMap(l=>l.Geometry!.LineString!)
-  const details=legs.map(l=>l.PedestrianLegDetails!);const steps=details.flatMap(d=>d.TravelSteps??[]).map(s=>({instruction:s.Instruction??'Continue',distance:s.Distance??0,durationSeconds:s.Duration??0,type:s.Type}));
+  const details=legs.map(l=>l.PedestrianLegDetails!);const steps=details.flatMap(d=>d.TravelSteps??[]).map(s=>({instruction:s.Instruction??'',distance:s.Distance??0,durationSeconds:s.Duration??0,type:s.Type,direction:s.TurnStepDetails?.SteeringDirection??s.KeepStepDetails?.SteeringDirection??s.RoundaboutExitStepDetails?.SteeringDirection}));
   return {distance:legs.reduce((n,l)=>n+l.PedestrianLegDetails!.Summary!.Overview!.Distance!,0),durationSeconds:details.reduce((n,d)=>n+(d.Summary?.Overview?.Duration??0),0),line,steps,source:'Amazon Location pedestrian route'}
  }
  try{let best=await calculate();const target=(targetKm??0)*1000

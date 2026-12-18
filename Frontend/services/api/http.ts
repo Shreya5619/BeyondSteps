@@ -46,6 +46,7 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  else if(pieces[1]==='journeys'&&id){await e.owned(id);await e.expire(id)
  if(method==='GET'&&!action)result=customerView((await e.owned(id)).data)
  else if(method==='POST'&&action==='cancel'){await e.release(id,'cancelled');result={ok:true}}
+ else if(method==='POST'&&action==='delete')result=await e.deleteCoupon(id)
  else if(method==='POST'&&action==='feedback')result=await feedback(e,id,input,true)
  else if(method==='POST'&&action==='token')result=await e.token(id)
  else if(method==='POST'&&action==='preorder')result=customerView(await e.preorder(id,z.array(z.object({id:z.string().max(100),quantity:z.number().int().min(1).max(20)})).max(20).parse(input.items)))
