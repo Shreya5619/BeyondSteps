@@ -9,7 +9,6 @@ import type { VenueRecord } from "../../../packages/contracts/catalog";
 // ---------------------------------------------------------------------------
 // Production: deploy.mjs writes window.FROST.mapKey and window.FROST.mapRegion
 // Local dev:  set VITE_MAP_API_KEY and VITE_MAP_REGION in .env
-// Fallback:   open-data MapLibre demo tiles (no key required)
 // FROST type is extended in client.ts to include mapKey and mapRegion.
 
 const mapKey =
@@ -21,17 +20,16 @@ const mapRegion =
     import.meta.env.VITE_MAP_REGION ??
     "ap-south-1") as string;
 
-function styleUrl(): string {
+export function styleUrl(): string {
   if (mapKey) {
-    // Monochrome is lighter than Standard and uses the same tile endpoint.
-    // Requires geo:GetMapTile + geo:GetMapStyleDescriptor on the API key.
+    // Requires map actions on the Amazon Location default provider.
     return `https://maps.geo.${mapRegion}.amazonaws.com/v2/styles/Standard/descriptor?key=${encodeURIComponent(mapKey)}`;
   }
-  // No key: OpenFreeMap liberty style — clean OSM basemap, no credentials needed
-  return "https://tiles.openfreemap.org/styles/liberty";
+  throw new Error("Set VITE_MAP_API_KEY or configure the deployed Amazon Location map key.");
 }
 
 const ROUTE_SOURCE = "beyond-route";
+const ROAD_SOURCE = "beyond-road-segments";
 const POSITION_SOURCE = "beyond-position";
 const VENUES_SOURCE = "beyond-venues";
 
@@ -42,16 +40,22 @@ export default function Atlas({
   items,
   line,
   position,
+  roadSegments,
+  selectedRoadSegment,
+  onRoadSegmentSelect,
 }: {
   items: readonly VenueRecord[];
   line?: number[][];
   position?: { lat: number; lon: number };
+  roadSegments?: { key: string; reportKey?: string; line: number[][] }[];
+  selectedRoadSegment?: string;
+  onRoadSegmentSelect?: (key: string) => void;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map>();
   const markersRef = useRef<maplibregl.Marker[]>([]);
-  const latest = useRef({applyItems,applyLine,applyPosition});
-  latest.current = {applyItems,applyLine,applyPosition};
+  const latest = useRef({applyItems,applyLine,applyPosition,applyRoadSegments});
+  latest.current = {applyItems,applyLine,applyPosition,applyRoadSegments};
   const readyRef = useRef(false);
   const nav = useNavigate();
 
@@ -80,22 +84,6 @@ export default function Atlas({
       "bottom-right",
     );
 
-    // If tile requests 403 (key lacks geo:GetMapTile permission), fall back
-    // to the keyless demo tiles so the map stays usable during development.
-    let fellBack = false;
-    m.on("error", (e: any) => {
-      if (
-        !fellBack &&
-        mapKey &&
-        typeof e?.error?.message === "string" &&
-        e.error.message.includes("403")
-      ) {
-        fellBack = true;
-        readyRef.current = false;          // sources will be re-added on next load
-        m.setStyle("https://tiles.openfreemap.org/styles/liberty");
-      }
-    });
-
     mapRef.current = m;
 
     m.on("style.load", () => {
@@ -112,6 +100,28 @@ export default function Atlas({
         layout: { "line-cap": "round", "line-join": "round" },
         paint: { "line-color": "#ffffff", "line-width": 10, "line-opacity": 0.9 },
       });
+
+      m.addSource(ROAD_SOURCE, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      m.addLayer({
+        id: ROAD_SOURCE + "-hit",
+        type: "line",
+        source: ROAD_SOURCE,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#000000", "line-width": 18, "line-opacity": 0.01 },
+      });
+      m.addLayer({
+        id: ROAD_SOURCE + "-visible",
+        type: "line",
+        source: ROAD_SOURCE,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": ["case", ["==", ["get", "key"], selectedRoadSegment ?? ""], "#f4b942", "#357e73"], "line-width": 9, "line-opacity": 0.88 },
+      });
+      m.on("click", ROAD_SOURCE + "-hit", (event) => {
+        const key = event.features?.[0]?.properties?.key;
+        if (typeof key === "string") latest.current.applyRoadSegments(m, key);
+      });
+      m.on("mouseenter", ROAD_SOURCE + "-hit", () => { m.getCanvas().style.cursor = "pointer"; });
+      m.on("mouseleave", ROAD_SOURCE + "-hit", () => { m.getCanvas().style.cursor = ""; });
       m.addLayer({
         id: ROUTE_SOURCE + "-fill",
         type: "line",
@@ -143,6 +153,7 @@ export default function Atlas({
       latest.current.applyItems(m);
       latest.current.applyLine(m);
       latest.current.applyPosition(m);
+      latest.current.applyRoadSegments(m);
     });
 
     return () => {
@@ -251,6 +262,22 @@ export default function Atlas({
     if (!line?.length) m.easeTo({ center: [position.lon, position.lat], duration: 450 });
   }
 
+  function applyRoadSegments(m: maplibregl.Map, clickedKey?: string) {
+    const src = m.getSource(ROAD_SOURCE) as maplibregl.GeoJSONSource | undefined;
+    if (!src) return;
+    src.setData({
+      type: "FeatureCollection",
+      features: (roadSegments ?? []).filter(s => s.line.length > 1).map(s => ({
+        type: "Feature" as const,
+        properties: { key: s.reportKey ?? s.key },
+        geometry: { type: "LineString" as const, coordinates: s.line },
+      })),
+    });
+    const layer = m.getLayer(ROAD_SOURCE + "-visible");
+    if (layer) m.setPaintProperty(ROAD_SOURCE + "-visible", "line-color", ["case", ["==", ["get", "key"], selectedRoadSegment ?? clickedKey ?? ""], "#f4b942", "#357e73"]);
+    if (clickedKey) onRoadSegmentSelect?.(clickedKey);
+  }
+
   // -------------------------------------------------------------------------
   // React to prop changes after initial load
   // -------------------------------------------------------------------------
@@ -274,6 +301,14 @@ export default function Atlas({
     applyPosition(m);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [position]);
+
+  const roadSegmentsKey = JSON.stringify(roadSegments ?? []);
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!m || !readyRef.current) return;
+    applyRoadSegments(m);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roadSegmentsKey, selectedRoadSegment]);
 
   return <div className="atlas" aria-label="Neighbourhood map" ref={el} />;
 }

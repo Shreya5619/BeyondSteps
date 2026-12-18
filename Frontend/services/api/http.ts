@@ -1,4 +1,4 @@
-import {feedback} from './roads'
+import {feedback,intelligence} from './roads'
 import {z} from 'zod'
 import {randomUUID} from 'node:crypto'
 import {Engine,Problem,customerView,hash,fail,fixSchema,write} from './engine'
@@ -17,10 +17,12 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  const actor=demo?(req.headers['x-demo-role']==='merchant'?'counter':'guest'):req.actor
  if(!actor)fail(401,'SIGN_IN','Sign in to continue.')
  const e=new Engine(db,demo?'demo:'+room:'live',actor),method=req.method
- if((req.body?.length??0)>(path==='/merchant/photo'?7000000:demo&&path==='/merchant/signup'?196000:16000))fail(413,'TOO_LARGE','Request too large.')
+ if((req.body?.length??0)>(path.endsWith('/feedback')?115000:path==='/merchant/photo'?7000000:demo&&path==='/merchant/signup'?196000:16000))fail(413,'TOO_LARGE','Request too large.')
  let input:any={};if(req.body){try{input=JSON.parse(req.body)}catch{fail(400,'BAD_JSON','Invalid JSON.')}if(!input||typeof input!=='object'||Array.isArray(input))fail(422,'BAD_INPUT','Expected a JSON object.')}
  const q=req.query??{},pieces=path.split('/'),id=pieces[2],action=pieces[3];let result:unknown
- if(path==='/venues'&&method==='GET'){const rows=await db.list('catalog#venues'),existing=new Set(rows.map(r=>r.sk)),missing=venues.filter(v=>!existing.has(v.id));if(missing.length)await db.commit(missing.map(v=>write('catalog#venues',v.id,undefined,v)));const records=await db.list('catalog#venues');result=await Promise.all(records.map(r=>r.data as VenueRecord).filter(v=>!q.area||v.area===q.area).map(v=>presentVenue(e,v)))}
+ if((path==='/roads'||path==='/merchant/roads')&&method==='GET')result=await intelligence(e)
+ else if((path==='/roads/photo'||path==='/merchant/roads/photo')&&method==='GET')result=(await db.get(e.key('roadPhotos#'+hash(e.space+":"+e.user)),z.string().uuid().parse(q.id)))?.data??{}
+ else if(path==='/venues'&&method==='GET'){const rows=await db.list('catalog#venues'),existing=new Set(rows.map(r=>r.sk)),missing=venues.filter(v=>!existing.has(v.id));if(missing.length)await db.commit(missing.map(v=>write('catalog#venues',v.id,undefined,v)));const records=await db.list('catalog#venues');result=await Promise.all(records.map(r=>r.data as VenueRecord).filter(v=>!q.area||v.area===q.area).map(v=>presentVenue(e,v)))}
  else if(path==='/leaderboard/weekly'&&method==='GET'){
    const day=86400000,local=new Date(e.now()+19800000)
    local.setUTCHours(0,0,0,0)

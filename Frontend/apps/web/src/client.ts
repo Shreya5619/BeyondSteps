@@ -11,8 +11,8 @@ export const room=sessionStorage.getItem('room')!
 export const demo=!auth||sessionStorage.getItem('mode')!=='live'
 export async function api<T=any>(path:string,body?:unknown,requestId?:string):Promise<T>{
  const headers:Record<string,string>={'Content-Type':'application/json'}
- if(demo){headers['x-demo-room']=room;headers['x-demo-role']=location.pathname.startsWith('/merchant')?'merchant':'customer'}
- else{const u=await auth!.getUser();if(!u||u.expired)throw Error('Sign in again from Profile.');headers.Authorization='Bearer '+u.access_token}
+ if(demo){headers['x-demo-room']=room;headers['x-demo-role']=location.pathname.startsWith('/merchant')?'merchant':location.pathname.startsWith('/admin')?'admin':'customer'}
+ else if(location.pathname.startsWith('/admin')){headers['x-demo-room']=room;headers['x-demo-role']='admin'}else{const u=await auth!.getUser();if(!u||u.expired)throw Error('Sign in again from Profile.');headers.Authorization='Bearer '+u.access_token}
  if(requestId)headers['idempotency-key']=requestId
  const r=await fetch((config?.api??'/api')+'/'+(demo?'demo':'live')+path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body)})
  if(!r.ok){const error=await r.json().catch(()=>({}));throw Error(error.message??'Service unavailable. Try again.')}return r.json()

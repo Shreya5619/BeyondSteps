@@ -1,0 +1,40 @@
+﻿import {test,expect} from '@playwright/test'
+import {randomUUID} from 'node:crypto'
+
+test('simulated community feedback changes a real ranking decision',async({page,request})=>{
+ page.on("pageerror",e=>console.error(e.message))
+ const room=randomUUID()
+ await page.addInitScript(room=>sessionStorage.setItem("room",room),room)
+ async function post(path:string,data={},role='customer'){
+  const response=await request.post('/api/demo/'+path,{data,headers:{'x-demo-room':room,'x-demo-role':role,'idempotency-key':randomUUID()}})
+  expect(response.ok(),await response.text()).toBeTruthy()
+  return response.json()
+ }
+ await page.goto('/roads')
+ await page.getByText('Save baseline in this tab').click({timeout:15000})
+ await expect(page.getByText('Route A · Selected')).toBeVisible()
+ const shot=async(name:string)=>page.screenshot({path:'.artifacts/road-demo/'+name+'.png',fullPage:true})
+ await shot('01-baseline')
+ const {id}=await post('journeys',{offer:'ember-1km'})
+ const path='journeys/'+id+'/'
+ await post(path+'start')
+ await post(path+'samples',{samples:[{time:Date.now(),lat:12.96955,lon:77.6392,accuracy:5}]})
+ await post(path+'simulate')
+ await post(path+'complete')
+ const {token}=await post(path+'token')
+ await post('merchant/redeem/confirm',{venue:'ember',token},'merchant')
+ await page.goto('/reward/'+id)
+ await page.locator('select').filter({has:page.locator('option[value="0"]')}).first().selectOption('0')
+ await shot('02-feedback')
+ await page.getByText('Report dangerous road').click()
+ await expect(page.getByText('Thanks for sharing your walk.')).toBeVisible()
+ await page.goto('/roads')
+ await page.getByText('Rerun baseline trip').click()
+ await expect(page.getByText('Route A · Alternative')).toBeVisible()
+ await page.getByLabel('Segment',{exact:true}).selectOption({value:await page.locator('option').filter({hasText:'38 '}).first().getAttribute('value') as string})
+ await expect(page.getByText(/1 report · 0 positive/)).toBeVisible()
+ await page.waitForTimeout(2500)
+ await shot('03-comparison')
+ await page.locator('.roads .maplibregl-map').screenshot({path:'.artifacts/road-demo/04-map.png'})
+ await page.locator('.roadGrid').screenshot({path:'.artifacts/road-demo/05-evidence.png'})
+})

@@ -69,6 +69,14 @@ export function Wallet() {
     </>
   );
 }
+function distanceTo(line:number[][],point:{lat:number;lon:number}){
+  return line.reduce((best,coord)=>Math.min(best,Math.hypot((coord[0]-point.lon)*85000,(coord[1]-point.lat)*111000)),Infinity)
+}
+type ReportSection={key:string;lat?:number;lon?:number}
+function reportSegmentKey(part:{key:string;line:number[][]},sections:ReportSection[]){
+  const located=sections.filter((s):s is ReportSection&{lat:number;lon:number}=>Number.isFinite(s.lat)&&Number.isFinite(s.lon))
+  return located.sort((a,b)=>distanceTo(part.line,a)-distanceTo(part.line,b))[0]?.key??sections.at(-1)?.key??part.key
+}
 export function Journey() {
   const { id } = useParams(),
     path = "/journeys/" + id,
@@ -87,6 +95,9 @@ export function Journey() {
     [position, setPosition] = useState<{ lat: number; lon: number }>(),
     [heading, setHeading] = useState<number | null>(null),
     [orderQuantities, setOrderQuantities] = useState<Record<string, number>>({});
+  const [selectedRoadSegment, setSelectedRoadSegment] = useState("");
+  const [roadIssue, setRoadIssue] = useState("");
+  const [roadReportMessage, setRoadReportMessage] = useState("");
   useEffect(() => {
     const timer = setInterval(() => setTick(Date.now()), 1000);
     const hide = () => setVisible(!document.hidden);
@@ -100,6 +111,16 @@ export function Journey() {
     v =
       catalog.value?.find((v) => v.id === j?.venue) ??
       venues.find((v) => v.id === j?.venue);
+  const hasReportArea=!!selectedRoadSegment&&!!j?.sections?.some((s:any)=>s.key===selectedRoadSegment);
+  useEffect(()=>{
+    if(!selectedRoadSegment||!j?.sections?.length||j.sections.some((s:any)=>s.key===selectedRoadSegment))return;
+    const parts=route?.alternatives?.find((x:any)=>x.selected)?.parts??[];
+    const selectedPart=parts.find((part:any)=>part.key===selectedRoadSegment);
+    if(selectedPart){
+      const current=reportSegmentKey(selectedPart,j.sections);
+      if(current!==selectedRoadSegment)setSelectedRoadSegment(current);
+    }
+  },[j?.sections,route,selectedRoadSegment]);
   useEffect(() => {
     if (!j?.order || !["reserved", "active"].includes(j.state)) return;
     const timer = setInterval(() => api(path).then(d.set).catch(e=>setMessage(e.message)), 10000);
@@ -245,8 +266,34 @@ export function Journey() {
               )}
               {routeError ? <p role="alert">{routeError} <button onClick={()=>retryRoute(n=>n+1)}>Retry route</button></p> : !route && <p>Finding a walking route…</p>}
               <Suspense fallback={<p>Loading map…</p>}>
-                <Atlas items={[v]} line={route?.line} position={j.state === "reserved" ? origin : position}/>
+                <Link to="/roads" onClick={()=>sessionStorage.setItem("roadQuery",JSON.stringify({venue:v.id,from:origin,targetKm:Math.max(0,j.targetKm-j.distance/1000)}))}>Compare routes in Road Intelligence</Link>
+                <Atlas items={[v]} line={route?.line} position={j.state === "reserved" ? origin : position}
+                  roadSegments={(route?.alternatives?.find((x:any)=>x.selected)?.parts ?? []).map((part:any)=>({
+                    ...part,
+                    reportKey:reportSegmentKey(part,j.sections??[]),
+                  }))}
+                  selectedRoadSegment={selectedRoadSegment} onRoadSegmentSelect={setSelectedRoadSegment}/>
               </Suspense>
+              {j.state === "active" && j.mode === "walk" && <section className="slab">
+                <h3>Report a road problem</h3>
+                <p>Tap a highlighted road segment on the map, choose what you found, then submit. The report affects only that segment.</p>
+                {!selectedRoadSegment ? <p role="status">Select a highlighted segment on the map.</p> : <p role="status">Selected road segment · {selectedRoadSegment.slice(0,10)}</p>}
+                {selectedRoadSegment && !hasReportArea && <p role="status">Waiting for an accurate GPS fix in this area before reporting.</p>}
+                <label>Problem<select value={roadIssue} onChange={e=>setRoadIssue(e.target.value)}>
+                  <option value="">Choose a problem</option>
+                  {['Insufficient lighting','Safety issue','Street dogs','Potholes','Broken footpath','Heavy traffic'].map(x=><option key={x}>{x}</option>)}
+                </select></label>
+                {!roadIssue&&<p role="status">Choose a problem to enable the report.</p>}
+                <button className="warm" disabled={a.busy||!selectedRoadSegment||!roadIssue||!hasReportArea} onClick={()=>a.run(async()=>{
+                  await api(path+"/feedback",{segment:selectedRoadSegment,issue:roadIssue});
+                  setRoadReportMessage("Road problem reported. It will lower this segment’s score.");
+                  setRoadIssue("");
+                  setSelectedRoadSegment("");
+                  d.reload();
+                })}>{a.busy?"Submitting…":"Submit road report"}</button>
+                {roadReportMessage&&<p role="status">{roadReportMessage}</p>}
+                <Notice message={a.error}/>
+              </section>}
               {j.state === "reserved" && <>
                 {route && <p role="status">
                   {route.unavailable ? "Walking route unavailable. Straight-line estimate" : "Planned walk"} · {(route.distance/1000).toFixed(2)} km
@@ -358,34 +405,47 @@ export function Journey() {
     </>
   );
 }
-function WalkFeedback({journey}: {journey:any}) {
+function WalkFeedback({journey,position}:{journey:any,position?:{lat:number,lon:number}}) {
   const [ratings,setRatings]=useState<Record<string,number>>({})
-  const [section,choose]=useState("")
+  const [photo,setPhoto]=useState<string>()
+  const [photoError,setPhotoError]=useState("")
+  async function attach(file?:File){
+    setPhoto(undefined);setPhotoError("")
+    if(!file)return
+    try{
+      const image=await createImageBitmap(file)
+      const canvas=document.createElement("canvas"),scale=Math.min(1,400/Math.max(image.width,image.height))
+      canvas.width=image.width*scale;canvas.height=image.height*scale
+      canvas.getContext("2d")!.drawImage(image,0,0,canvas.width,canvas.height)
+      image.close()
+      const jpeg=canvas.toDataURL("image/jpeg",.6)
+      if(jpeg.length>110000)throw Error()
+      setPhoto(jpeg)
+    }catch{setPhotoError("Could not attach this photo. Try a smaller image.")}
+  }
   const [potholes,setPotholes]=useState(false)
   const [done,finish]=useState("")
   const action=useAction()
-  const sections:number[]=journey.sections??[]
   function send(danger:boolean){
     action.run(async()=>{
       await api("/journeys/"+journey.id+"/feedback",{
-        ...ratings,potholes,danger,section:section===""?undefined:Number(section)
+        ...ratings,photo,potholes,danger
       })
       finish("Thanks for sharing your walk.")
     })
   }
   if(done||journey.reviewed)return <p role="status">{done||"Feedback received."}</p>
   return <section className="slab">
-    <h3>How was your walk?</h3>
-    {sections.length ? <>
-      <p>Reports influence future walks in approximate 90 m areas. Nearby streets may share a score.</p>
-      <label>Where?
-        <select value={section} onChange={e=>choose(e.target.value)}>
-          <option value="">Whole walk</option>
-          {sections.map((m,i)=><option key={i} value={i}>Near {Math.round(m)} m from the start</option>)}
-        </select>
-      </label>
-    </> : <p>No precise GPS sections recorded. Your feedback will be saved without changing road scores.</p>}
-    <button disabled={action.busy} onClick={()=>send(true)}>Report dangerous road</button>
+    <h3>How was your walk?</h3><p>Your ratings affect the overall score for your recorded route.</p>
+    {journey.state==='used'&&<>
+    <label>Optional road photo · visible to your account
+      <input type="file" accept="image/*" onChange={e=>attach(e.target.files?.[0])}/>
+    </label>
+    {photo&&<img width="120" src={photo} alt="Attached road"/>}
+    </>}
+
+    {photoError&&<p role="alert">{photoError}</p>}
+        {journey.state==='used'&&<button disabled={action.busy} onClick={()=>send(true)}>Report dangerous route</button>}
     <p>Optional ratings · 1 poor to 5 excellent</p>
     {Object.entries({surface:"Road quality",safety:"Safety",footpath:"Footpaths",lighting:"Lighting",traffic:"Traffic comfort"}).map(([key,label])=>
       <label key={key}>{label}
@@ -493,7 +553,7 @@ export function Reward() {
                     ? "Expired"
                     : j.state}
               </strong>
-              {j.state === "used" && <WalkFeedback journey={j}/>}
+              {j.state === "used" && <WalkFeedback journey={j}/> }
               {j.state === "used" && <div className="redemptionSuccess"><Sparkles /><h3>Healthy choice unlocked</h3><p>You walked there, supported a local restaurant, and earned this reward. That is a great choice.</p></div>}
             </>
           )}

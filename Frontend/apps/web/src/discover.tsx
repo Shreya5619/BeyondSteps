@@ -186,17 +186,11 @@ export function Card({ v, o }: { v: VenueRecord; o: Offer }) {
 }
 export function Home() {
   const [error, setError] = useState("");
-  function enter(role: "customer" | "restaurant", signup: boolean) {
+  function enter(role: "customer" | "restaurant" | "admin", signup: boolean) {
     if (!auth) {
       if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
         sessionStorage.setItem("mode", "demo");
-        location.assign(
-          role === "customer"
-            ? "/explore"
-            : signup
-              ? "/merchant/signup"
-              : "/merchant/dashboard",
-        );
+        location.assign(role === "customer" ? "/explore" : role === "admin" ? "/admin/roads" : signup ? "/merchant/signup" : "/merchant/dashboard");
         return;
       }
       setError("Authentication is not configured.");
@@ -247,6 +241,7 @@ export function Home() {
           </div>
           <Notice message={error}/>
         </section>
+        <section><small>Admin</small><h2>Road Intelligence</h2><p>Review reported road segments and route scores.</p><button onClick={()=>{sessionStorage.setItem("adminPreview","true");location.assign("/admin/roads")}}>Open admin dashboard</button></section>
       </div>
     </>
   );
@@ -489,19 +484,12 @@ export function Detail() {
   const options = (offers.value ?? [])
     .filter((o) => o.venue === id)
     .sort((a, b) => a.targetKm - b.targetKm);
-  // When the customer is beyond the largest walking tier, keep the choice
-  // focused on the best available reward instead of showing a list where
-  // every tier is disabled.
-  const highest = options[options.length - 1];
-  const beyondMaxKm = !!preview && !!highest && preview.distance > highest.targetKm * 1000;
-  const displayOptions = beyondMaxKm && highest ? [highest] : options;
-  // A straight-line fallback still gives the visitor a usable route when the
-  // AWS provider is temporarily unavailable. The distance rule remains active.
-  const eligible = (o: Offer) =>
-    (beyondMaxKm && o.id === highest?.id) || (preview && o.targetKm * 1000 >= preview.distance);
-  const recommended = options.find(eligible),
-    offer =
-      options.find((o) => o.id === selected && eligible(o)) ?? recommended;
+  const availableOptions = options.filter((o) => o.remaining > 0);
+  // Recommend the closest walking goal that covers the estimated route;
+  // if none does, recommend the longest available walk reward.
+  const recommended = availableOptions.find((o) => !preview || o.targetKm * 1000 >= preview.distance)
+    ?? availableOptions[availableOptions.length - 1];
+  const offer = availableOptions.find((o) => o.id === selected) ?? recommended;
   const menu = menuForVenue(v);
   return (
     <>
@@ -549,12 +537,12 @@ export function Detail() {
           <h2>Choose a coupon</h2>
 
           <p>Choose your walking goal. Longer routes may include a detour.</p>
-          {displayOptions.map((o) => (
-            <label className="couponChoice" key={o.id}>
+          {options.map((o) => (
+            <label className={`couponChoice${o.remaining <= 0 ? " soldOut" : ""}${recommended?.id === o.id ? " recommended" : ""}`} key={o.id}>
               <input
                 type="radio"
                 name="coupon"
-                disabled={!eligible(o)}
+                disabled={o.remaining <= 0}
                 checked={offer?.id === o.id}
                 onChange={() => select(o.id)}
               />
@@ -563,7 +551,7 @@ export function Detail() {
                 <b><Footprints/> {o.targetKm} km walk</b>
                 <small>{o.remaining} left today</small>
                 {o === recommended && <em>Recommended</em>}
-                {!eligible(o) && preview && <small>Route exceeds this distance</small>}
+                {o.remaining <= 0 && <small>Sold out for today</small>}
               </span>
             </label>
           ))}

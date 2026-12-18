@@ -14,7 +14,9 @@ async function deploy(){runNode('node_modules/typescript/bin/tsc',['--noEmit']);
  aws(['s3api','put-public-access-block','--bucket',bucket,'--expected-bucket-owner',identity.Account,'--public-access-block-configuration','BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true'])
  mkdirSync('.artifacts',{recursive:true});aws(['cloudformation','package','--template-file','infra/template.yaml','--s3-bucket',bucket,'--s3-prefix','lambda','--output-template-file','.artifacts/packaged.yaml'])
  console.log('Provisioning beyondsteps in '+region+'…');aws(['cloudformation','deploy','--template-file','.artifacts/packaged.yaml','--stack-name',stack,'--capabilities','CAPABILITY_IAM','CAPABILITY_AUTO_EXPAND','--no-fail-on-empty-changeset'],{interactive:true})
- const o=outputs(),cfg={api:o.ApiUrl,issuer:o.Issuer,client:o.ClientId,domain:o.LoginDomain}
+ const o=outputs(),mapKey=aws(['location','describe-key','--key-name',o.MapKeyName]).Key
+ if(!mapKey)throw Error('Amazon Location did not return the deployed browser map key.')
+ const cfg={api:o.ApiUrl,issuer:o.Issuer,client:o.ClientId,domain:o.LoginDomain,mapKey,mapRegion:region}
  writeFileSync('dist/web/config.js','window.FROST = '+JSON.stringify(cfg)+';')
  const bytes=zipSync(collect('dist/web'),{level:5});writeFileSync('.artifacts/web.zip',bytes)
  const target=['--app-id',o.AppId,'--branch-name','main'];const job=aws(['amplify','create-deployment',...target])

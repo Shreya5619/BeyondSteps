@@ -1,0 +1,15 @@
+﻿.roads form{display:flex;flex-wrap:wrap;gap:14px;align-items:end}
+.roads label{display:grid;gap:6px;flex:1;min-width:140px}
+.roads input,.roads select{width:100%;min-width:0}
+.roadGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px;margin-top:20px}
+.roadGrid section{min-width:0}
+.roadRow{border-bottom:1px solid #8885;padding:12px 0}
+.roads meter{accent-color:#159961}
+.roads .maplibregl-ctrl button{padding:0;min-height:0}
+.roads h2{margin:24px 0 12px}
+
+.roads h3{margin:18px 0 10px}
+.roads .roadGrid{line-height:1.55}
+
+.road-report-map{height:280px;width:100%;border-radius:14px;overflow:hidden;margin:12px 0}
+.road-report-marker{width:34px;height:34px;border:2px solid white;border-radius:50%;font-weight:700;color:#263238;box-shadow:0 2px 8px #0006;cursor:pointer}

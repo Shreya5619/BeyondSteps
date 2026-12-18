@@ -5,7 +5,7 @@ import type {Row,Store,Change} from './store'
 export class Problem extends Error {constructor(public status:number,public code:string,message:string){super(message)}}
 export function fail(status:number,code:string,message:string):never {throw new Problem(status,code,message)}
 export type OrderItem={id:string,name:string,price:number,quantity:number}
-export type Journey={id:string,user:string,offer:string,venue:string,title:string,deal:string,terms:string,targetKm:number,mode:'walk'|'counter',state:'reserved'|'active'|'available'|'used'|'cancelled'|'expired',created:number,completedAt?:number,expires:number,end:number,distance:number,distanceLeft?:number,routeVerified?:boolean,areas?:Record<string,number>,reviewed?:boolean,speedFlag?:boolean,draft?:OrderItem[],order?:{items:OrderItem[],status:"Placed"|"Preparing"|"Ready"|"Collected"},share?:boolean,inventoryDay?:string,last?:Fix,hash?:string,tokenEnd?:number}
+export type Journey={id:string,user:string,offer:string,venue:string,title:string,deal:string,terms:string,targetKm:number,mode:'walk'|'counter',state:'reserved'|'active'|'available'|'used'|'cancelled'|'expired',created:number,completedAt?:number,expires:number,end:number,distance:number,distanceLeft?:number,routeVerified?:boolean,areas?:Record<string,number>,areaPoints?:Record<string,{lat:number,lon:number,distance:number}>,reviewed?:boolean,speedFlag?:boolean,draft?:OrderItem[],order?:{items:OrderItem[],status:"Placed"|"Preparing"|"Ready"|"Collected"},share?:boolean,inventoryDay?:string,last?:Fix,hash?:string,tokenEnd?:number}
 export const fixSchema=z.object({lat:z.number().min(-90).max(90),lon:z.number().min(-180).max(180),accuracy:z.number().positive().max(10000),time:z.number().int().positive(),speed:z.number().nonnegative().optional()})
 export const hash=(s:string)=>createHash('sha256').update(s).digest('hex')
 export const write=(pk:string,sk:string,row:Row|undefined,data?:unknown):Change=>({pk,sk,before:row?.version??0,data})
@@ -81,7 +81,7 @@ export class Engine{
       if(j.last){const dt=(f.time-j.last.time)/1000,d=metres(f,j.last);if(dt<=0||d>dt*4+Math.max(f.accuracy,j.last.accuracy))continue;if(d>Math.max(5,f.accuracy/2))j.distance+=d}
       j.last=f;j.distanceLeft=Math.max(0,j.targetKm*1000-j.distance);j.routeVerified=true;j.speedFlag=(f.speed??0)>4
       const areas=j.areas??={}
-      if(f.accuracy<=35&&Object.keys(areas).length<96)areas[areaKey(f.lat,f.lon)]??=j.distance
+      if(f.accuracy<=35&&Object.keys(areas).length<96){const cell=areaKey(f.lat,f.lon);areas[cell]??=j.distance;(j.areaPoints??={})[cell]??={lat:f.lat,lon:f.lon,distance:j.distance}}
      }
     }else if(action==='complete'){
      const dest=await this.venue(j.venue)
@@ -102,4 +102,4 @@ export class Engine{
   return [{token,expires},[write(this.key('journeys'),id,r,{...j,hash:h,tokenEnd:expires}),write(this.key('tokens'),h,undefined,{id,ttl:Math.ceil(expires/1000)})]]
  })}
 }
-export function customerView(j:Journey){const {user,hash,last,areas,tokenEnd,...safe}=j;return {...safe,sections:j.state==='used'?Object.values(areas??{}):undefined,accuracy:last?.accuracy??null}}
+export function customerView(j:Journey){const {user,hash,last,areas,areaPoints,tokenEnd,...safe}=j;return {...safe,sections:Object.entries(areas??{}).map(([key,distance])=>({key,distance,...areaPoints?.[key]})),accuracy:last?.accuracy??null}}

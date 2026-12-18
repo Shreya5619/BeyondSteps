@@ -1,78 +1,121 @@
 import {z} from 'zod'
-import {areaKey,Engine,fail,write} from './engine'
+import {randomUUID} from 'node:crypto'
+import {areaKey,hash,Engine,fail,write} from './engine'
 import {metres} from '../../packages/contracts/catalog'
 
 const rating=z.number().int().min(1).max(5).optional()
 const schema=z.object({
   safety:rating,surface:rating,footpath:rating,lighting:rating,traffic:rating,
   potholes:z.boolean().optional(),danger:z.boolean().optional(),
-  section:z.number().int().nonnegative().optional()
+  photo:z.string().max(110000).regex(/^data:image[/]jpeg;base64,[/]9j[A-Za-z0-9+/=]+$/).optional(),
+  section:z.number().int().nonnegative().optional(),segment:z.string().max(128).optional(),issue:z.enum(['Insufficient lighting','Safety issue','Street dogs','Potholes','Broken footpath','Heavy traffic']).optional()
 }).strict()
 const weights={safety:3,surface:2,footpath:2,lighting:1,traffic:1}
-type Profile={sum:number,count:number,at:number}
+type Profile={sum:number,count:number,at:number,routeSum?:number,routeCount?:number,routeAt?:number}
 const decay=(p:Profile,now:number)=>2**(-Math.max(0,now-p.at)/(60*86400000))
 
 export async function feedback(e:Engine,id:string,input:unknown){
-  const data=schema.parse(input)
+  const {photo,...data}=schema.parse(input)
+  const actor=hash(e.space+":"+e.user)
   let sum=0,total=0
   for(const key of Object.keys(weights) as (keyof typeof weights)[]){
     const value=data[key]
     if(value){sum+=(value-3)*weights[key]/2;total+=weights[key]}
   }
-  if(!total&&!data.danger&&!data.potholes)fail(422,'EMPTY','Choose a rating or report an issue.')
-  const signal=data.danger?-1:Math.max(-1,sum/Math.max(1,total)-(data.potholes?0.7:0))
+  if(!total&&!data.danger&&!data.potholes&&!data.issue)fail(422,'EMPTY','Choose a rating or report an issue.')
+  const signal=data.issue||data.danger?-1:Math.max(-1,sum/Math.max(1,total)-(data.potholes?0.7:0))
   return e.atomic(async()=>{
     const row=await e.owned(id),j=row.data,at=e.now()
-    if(j.state!=='used'||j.reviewed)fail(409,'REVIEW','Feedback requires an unreviewed redeemed coupon.')
+    if(!['active','used'].includes(j.state)||j.state==='used'&&j.reviewed)fail(409,'REVIEW','Feedback is available during the walk or after redemption.')
     const keys=Object.keys(j.areas??{})
     if(data.section!==undefined&&!keys[data.section])fail(422,'SECTION','Unknown walking section.')
-    const selected=data.section===undefined?keys:[keys[data.section]]
+    if(data.segment&&!keys.includes(data.segment))fail(422,'SEGMENT','This road segment was not recorded on the walk.')
+    const selected=data.issue?(data.segment?[data.segment]:data.section===undefined?[]:[keys[data.section]]):(data.section===undefined?keys:[keys[data.section]])
+    if(data.issue&&!selected.length)fail(422,'GPS_REQUIRED','Wait for an accurate GPS point and select the road area you are reporting.')
+    if(!selected.length&&j.state==='used')fail(422,'GPS_REQUIRED','This walk has no recorded road areas for feedback.')
+    const events:Record<string,number>={}
     const changes=await Promise.all(selected.map(async key=>{
       const pk=e.key('roads'),old=await e.db.get(pk,key)
       const p:Profile=old?.data??{sum:0,count:0,at},factor=decay(p,at)
       // Spread imprecise reports lightly across the walk.
-      const weight=selected.length>1?0.25:1
-      return write(pk,key,old,{sum:p.sum*factor+signal*weight,count:p.count*factor+weight,at})
+      const weight=data.issue?1:selected.length>1?0.25:1
+      const votes={...old?.data.votes}
+      const prior=votes[actor]
+      const previous=prior?prior.weight*decay(prior,at):0
+      const segmentOnly=!!data.issue||j.state==='active'
+      const sum=p.sum*factor-(prior?.signal??0)*previous+(segmentOnly?signal*weight:0)
+      const count=p.count*factor-previous+(segmentOnly?weight:0)
+      const routeFactor=decay({sum:p.routeSum??0,count:p.routeCount??0,at:p.routeAt??at},at)
+      const routeSum=(p.routeSum??0)*routeFactor+(segmentOnly?0:signal*weight)
+      const routeCount=(p.routeCount??0)*routeFactor+(segmentOnly?0:weight)
+      votes[actor]={...prior,signal:segmentOnly?signal:prior?.signal??0,weight:segmentOnly?weight:prior?.weight??0,routeSignal:segmentOnly?prior?.routeSignal??0:signal,routeWeight:segmentOnly?prior?.routeWeight??0:weight,at}
+      events[key]=Math.round(50+50*sum/(3+count))
+      return write(pk,key,old,{...p,sum,count,at,routeSum,routeCount,routeAt:at,votes})
     }))
-    changes.push(write(e.key('feedback'),id,undefined,{data,at,sections:selected.length}),
-      write(row.pk,id,row,{...j,reviewed:true,areas:undefined}))
+    if(photo)changes.push(write(e.key('roadPhotos#'+actor),id,undefined,{photo}))
+    changes.push(write(e.key('feedback'),id+'#'+randomUUID(),undefined,{data,at,sections:selected.length,events,actor,signal,photo:!!photo,kind:data.issue?'segment':'route'}),
+      write(row.pk,id,row,j.state==='used'?{...j,reviewed:true,areas:undefined}:j))
     return [{ok:true},changes]
   })
 }
 
 function coverage(line:number[][]){
-  const cells=new Map<string,number>()
+  const cells=new Map<string,number>(),parts:{key:string,line:number[][]}[]=[]
   for(let i=1;i<line.length;i++){
     const [x,y]=line[i-1],[u,v]=line[i]
     const length=metres({lat:y,lon:x},{lat:v,lon:u})
     const n=Math.min(500,Math.ceil(length/20))
     for(let k=0;k<n;k++){
       const t=(k+.5)/n,key=areaKey(y+(v-y)*t,x+(u-x)*t)
+      const point=(i:number)=>[x+(u-x)*i/n,y+(v-y)*i/n]
+      const last=parts.at(-1)
+      if(last?.key===key)last.line.push(point(k+1))
+      else parts.push({key,line:[point(k),point(k+1)]})
       cells.set(key,(cells.get(key)??0)+length/n)
     }
   }
-  return cells
+  return {cells,parts}
 }
 
 export async function balanced<T extends {distance:number,line:number[][],steps:unknown[]}>(e:Engine,routes:T[],target:number){
   const eligible=routes.filter(r=>r.distance>=target)
   if(!eligible.length)return {...routes.slice().sort((a,b)=>b.distance-a.distance)[0],reason:'No candidate meets the remaining distance.'}
-  const choices=eligible.map(route=>({route,cells:coverage(route.line)}))
+  const choices=eligible.map(route=>({route,...coverage(route.line)}))
   const scores=new Map<string,number>(),now=e.now()
   const keys=[...new Set(choices.flatMap(c=>[...c.cells.keys()]))].slice(0,320)
   for(let i=0;i<keys.length;i+=32)await Promise.all(keys.slice(i,i+32).map(async key=>{
     const p:Profile|undefined=(await e.db.get(e.key('roads'),key))?.data
-    if(p){const factor=decay(p,now);scores.set(key,p.sum*factor/(3+p.count*factor))}
+    if(p){const factor=decay(p,now),routeFactor=decay({sum:p.routeSum??0,count:p.routeCount??0,at:p.routeAt??p.at},now);scores.set(key,p.sum*factor/(3+p.count*factor)+(p.routeSum??0)*routeFactor/(3+(p.routeCount??0)*routeFactor))}
   }))
   const shortest=Math.max(1,Math.min(...eligible.map(r=>r.distance)))
-  const ranked=choices.map(({route,cells})=>{
-    let quality=0,worst=0
+  const ranked=choices.map(({route,cells,parts},index)=>{
+    let quality=0,worst=0,covered=0
     for(const [key,length] of cells){
       const score=scores.get(key)??0
+      if(scores.has(key))covered+=length
       quality+=score*length/Math.max(1,route.distance)
       worst=Math.min(worst,score)
     }
-    return {route,score:quality+0.4*worst-(route.distance-shortest)/shortest-route.steps.length*.002}
+    return {route,index,parts,coverage:Math.min(100,Math.round(100*covered/Math.max(1,route.distance))),quality:covered?Math.round(50+50*quality):null,score:quality+0.4*worst-(route.distance-shortest)/shortest-route.steps.length*.002}
   }).sort((a,b)=>b.score-a.score)
-  return {...ranked[0].route,reason:scores.size?'Balanced distance, turns and recent walker feedback.':'Based on distance and turns. No local ratings yet.'}
+  const alternatives=ranked.map(({route,index,parts,coverage,quality,score},i)=>({
+    index,geometry:hash(JSON.stringify(route.line)),parts,coverage,quality,score,distance:route.distance,steps:route.steps.length,selected:i===0
+  }))
+  const extra=Math.round(ranked[0].route.distance-shortest)
+  return {...ranked[0].route,alternatives,reason:extra>0&&scores.size?'Road ratings and directions favour a walk '+extra+' m longer than the shortest qualifying route.':scores.size?'Balanced distance, turns and recent walker feedback.':'Based on distance and turns. No local ratings yet.'}
+}
+
+export async function intelligence(e:Engine){
+  const now=e.now(),actor=hash(e.space+":"+e.user)
+  const rows=await e.db.list(e.key('feedback'))
+  const reports=rows.map(({sk,data:r})=>{
+    const issues=Object.entries(r.data).filter(([k,v])=>k!=='section'&&(v===true||typeof v==='number'&&v<=2)).map(([k])=>k)
+    return {at:r.at,issues,signal:r.signal,events:r.events??{},kind:r.kind??'route',segment:r.data.segment,segmentIssue:r.data.issue,photo:r.photo&&actor===r.actor?sk:undefined}
+  }).sort((a,b)=>b.at-a.at)
+  const segments=(await e.db.list(e.key('roads'))).map(({sk:key,data:p})=>{
+    const mass=p.count*decay(p,now),routeMass=(p.routeCount??0)*decay({sum:0,count:0,at:p.routeAt??p.at},now)
+    return {key,at:p.at,quality:Math.round(50+50*p.sum*decay(p,now)/(3+mass)),
+      confidence:Math.round(100*mass/(3+mass)),routeQuality:Math.round(50+50*(p.routeSum??0)*decay({sum:0,count:0,at:p.routeAt??p.at},now)/(3+routeMass)),contributors:Object.keys(p.votes??{}).length}
+  })
+  return {now,reports,segments,contributors:new Set(rows.map(r=>r.data.actor).filter(Boolean)).size}
 }
