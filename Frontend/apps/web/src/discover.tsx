@@ -1,5 +1,5 @@
 import {RestaurantAssistant} from './assistant'
-import {ArrowUpRight,Footprints as Walk,Utensils,TicketPercent} from "lucide-react";
+import {ArrowUpRight,Footprints as Walk,Utensils,TicketPercent,Activity,Route,HeartPulse,Leaf,CloudSnow,MapPinned,Bell,Database,BrainCircuit,ShieldCheck,Repeat2} from "lucide-react";
 import React, { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
@@ -187,6 +187,8 @@ export function Card({ v, o }: { v: VenueRecord; o: Offer }) {
 }
 export function Home() {
   const [error, setError] = useState("");
+  const [dailyWalk, setDailyWalk] = useState(12);
+  const [awsWorkflow, setAwsWorkflow] = useState("discover");
   function enter(role: "customer" | "restaurant" | "admin", signup: boolean) {
     if (!auth) {
       if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
@@ -205,45 +207,50 @@ export function Home() {
       )
       .catch((e) => setError(e.message));
   }
+  // A transparent estimate for the demo: 5 km/h is a typical walking pace.
+  const dailyKm = dailyWalk * 5 / 60;
+  const weeklyKm = dailyKm * 7;
+  const yearlyKm = dailyKm * 365;
+  const workflows:Record<string,{label:string,summary:string,active:string[]}> = {
+    discover:{label:"Discover",summary:"A person searches naturally for a place, diet or discount. Cognito protects the session, Lambda asks Bedrock to interpret intent, and Amazon Location can calculate the pedestrian route.",active:["app","auth","api","lambda","bedrock","location","data"]},
+    walk:{label:"Walk & earn",summary:"A reservation becomes a server-controlled journey. Lambda stores progress and the reward state in DynamoDB while Location supplies pedestrian route geometry and GPS-aware checks.",active:["app","auth","api","lambda","location","data"]},
+    redeem:{label:"Redeem",summary:"After the distance goal is reached, the service issues a short-lived coupon token. The restaurant portal confirms the redemption and the transaction is persisted atomically.",active:["restaurant","auth","api","lambda","data","s3"]},
+    analytics:{label:"Analytics",summary:"Merchant dashboards read journey, order and redemption records. Scheduled EventBridge events run expiry and notification jobs; CloudWatch records Lambda health.",active:["restaurant","api","lambda","data","events","sns","monitor"]}
+  };
+  const currentWorkflow=workflows[awsWorkflow];
   return (
-    <>
-      <div className="welcomeBar">
-        <strong><img src="/icon.svg" width="40" height="40" alt=""/>BeyondSteps</strong>
-        <a href="#how">How it works</a>
-        <a href="#partners">For restaurants <ArrowUpRight/></a>
-      </div>
-      <div className="accountChoices welcome">
-        <section>
-          <small><Walk/> Walking rewards in Bengaluru</small>
-          <h1>Walk to your<br/><em>next bite.</em></h1>
-          <p>Find a neighbourhood restaurant, choose a walking distance and earn a discount when you arrive.</p>
-          <div>
-            <button onClick={()=>enter("customer",true)}>Create account <ArrowUpRight/></button>
-            <button onClick={()=>enter("customer",false)}>Sign in</button>
-          </div>
-          <Notice message={error}/>
-        </section>
-        <img src="/art/walk.png" alt="A walker following a route to a leafy Bengaluru café"/>
-        <div id="how">
-          <h2>How it works</h2>
-          <div>
-            <article><Utensils/><h3>Pick a restaurant</h3>Browse nearby menus and choose a coupon for your walk.</article>
-            <article><Walk/><h3>Follow your route</h3>Preview the path and start GPS tracking when you’re ready.</article>
-            <article><TicketPercent/><h3>Enjoy your reward</h3>Meet the distance goal, confirm arrival and show your QR code.</article>
-          </div>
+    <div className="landingPage">
+      <div className="welcomeBar"><strong><img src="/icon.svg" width="40" height="40" alt=""/>BeyondSteps</strong><nav><a href="#story">The idea</a><a href="#journey">How it works</a><a href="#aws">AWS architecture</a><a href="#partners">For restaurants <ArrowUpRight/></a></nav><button className="topSignIn" type="button" onClick={()=>enter("customer",false)}>Sign in</button></div>
+      <section className="cinemaHero"><div className="heroAtmosphere"/><div className="heroDevice" aria-label="BeyondSteps customer dashboard preview"><div className="laptopScreen"><div className="laptopBar"><span>BeyondSteps</span><span>Explore&nbsp;&nbsp; Coupons&nbsp;&nbsp; Profile</span></div><div className="laptopContent"><small>GOOD MORNING · BENGALURU</small><b>Where will you walk today?</b><div className="laptopSearch">⌕ Search restaurants or dishes</div><div className="laptopCards"><div><img src="/art/coffee.jpg" alt=""/><strong>Bean There</strong><span>1.2 km · 10% off</span></div><div><img src="/art/bakery.jpg" alt=""/><strong>Daily Bread</strong><span>0.8 km · 15% off</span></div></div></div></div><div className="laptopBase"/></div><div className="heroCopy"><h1>Walk a little more.<br/><em>Live a little better.</em></h1><p>BeyondSteps makes healthy movement feel natural: discover a local place, take the scenic route, and turn a few more steps into a reason to feel good.</p><div className="heroActions"><button onClick={()=>enter("customer",true)}>Start your next step <ArrowUpRight/></button><button onClick={()=>enter("customer",false)}>Sign in</button></div><Notice message={error}/></div><div className="floatingCoupon couponOne"><TicketPercent/><b>10% off</b><span>Walk 1.2 km</span></div><div className="floatingCoupon couponTwo"><Walk/><b>+ 12 min outside</b><span>A small win, today</span></div><div className="pathLine" aria-hidden="true"/></section>
+      <section className="quietProblem" id="story"><small>THE EVERYDAY PROBLEM</small><h2>Our days got easier.<br/><em>Our bodies got still.</em></h2><p>Long screens, short commutes and winter mornings quietly turn movement into something we postpone. The hardest part is rarely the workout. It is finding a reason to begin.</p><div className="problemNotes"><span><Activity/> Sedentary routines</span><span><CloudSnow/> Seasonal inertia</span><span><HeartPulse/> Motivation that fades</span></div></section>
+      <section className="smallChanges"><div className="smallChangesCopy"><small>MEET BEYONDSTEPS</small><h2>Small steps.<br/><em>Extraordinary change.</em></h2><p className="sectionLead">A healthier life doesn’t begin with a marathon. It begins with a choice to move a little more than you did yesterday.</p><p>BeyondSteps turns everyday destinations into reasons to get moving. A coffee with a friend, a neighbourhood bakery, a warm meal on a chilly winter evening — every journey becomes an opportunity to move more, discover more and live better.</p><p className="closingThought"><strong>Because the little extra you walk today can make a big difference tomorrow.</strong></p></div><div className="habitOrb"><div><b>One extra step.</b><span>Take the longer route. Enjoy the fresh air.</span></div><div><b>One healthier habit.</b><span>Make movement part of your everyday life.</span></div><div><b>One rewarding journey.</b><span>Discover new places and unlock real-world rewards.</span></div></div></section>
+      <section className="journeySection" id="journey"><div className="sectionIntro"><small>THE BEYONDSTEPS LOOP</small><h2>A walk that gives<br/><em>something back.</em></h2></div><div className="journeySteps"><article><i>01</i><Utensils/><h3>Discover</h3><p>Find restaurants, cafés and bakeries by cuisine, diet, distance and accessibility.</p></article><article><i>02</i><Route/><h3>Walk</h3><p>Preview a pedestrian route and let the journey become your destination.</p></article><article><i>03</i><TicketPercent/><h3>Unlock</h3><p>Reach the distance goal, verify arrival and unlock a real-world coupon.</p></article><article><i>04</i><Repeat2/><h3>Enjoy & repeat</h3><p>Redeem at the counter, discover another place and make the next choice easier.</p></article></div></section>
+      <section className="winterSection"><div className="winterImage"><img src="/art/ember-evening.jpg" alt="Warm evening light in a neighbourhood restaurant"/><span>THE SEASON CAN BE A REASON</span></div><div><small>WINTER, REIMAGINED</small><h2>Cold mornings.<br/><em>Warm rewards.</em></h2><p>Winter is not a reason to stop moving. It is a reason to make the destination warmer: a favourite bowl, a new café, a table waiting at the end of a crisp walk.</p><button onClick={()=>enter("customer",true)}>Find a warm reward <ArrowUpRight/></button></div></section>
+      <section className="calculatorSection"><div><small>MAKE THE MATH FEEL SMALL</small><h2>What does “a little more” add up to?</h2><p>Move the slider. See how one everyday choice compounds over time. No pressure, no perfect streak—just a useful next step.</p><label className="walkSlider">Extra walking each day <strong>{dailyWalk} minutes</strong><input type="range" min="5" max="45" step="1" value={dailyWalk} onChange={e=>setDailyWalk(Number(e.target.value))}/><span><b>5 min</b><b>45 min</b></span></label><small className="calculationNote">Estimate based on a steady 5 km/h walking pace.</small></div><div className="calculatorResult"><span>At {dailyWalk} extra minutes a day</span><strong>{weeklyKm.toFixed(1)} km</strong><small>in one week</small><div><b>{yearlyKm.toFixed(0)} km</b><span>over one year</span></div><em>Small enough to start. Big enough to notice.</em></div></section>
+  
+      <section className="comparisonSection"><small>BEYOND THE STEP COUNTER</small><h2>Not another number<br/><em>to keep up with.</em></h2><div className="comparisonTable"><div className="comparisonHead"><span>Traditional step tracker</span><b>BeyondSteps</b></div><div><span>Counts movement after it happens</span><b>Gives movement a destination</b></div><div><span>One-size-fits-all goals</span><b>Choose a pace and reward that fits your day</b></div><div><span>Progress ends at a dashboard</span><b>Progress ends at a local business</b></div><div><span>Motivation is abstract</span><b>Motivation is a meal, a place, a habit</b></div></div></section>
+      <section className="restaurantStory" id="partners"><div><small>THE LOCAL BUSINESS LOOP</small><h2>More walkers.<br/><em>More regulars.</em></h2><p>BeyondSteps gives restaurants a reason to be part of a healthier neighbourhood. Publish a walking challenge, share a menu or create a limited-time offer that brings nearby people through the door.</p><button onClick={()=>enter("restaurant",true)}>Bring your restaurant to life <ArrowUpRight/></button></div><div className="restaurantSteps"><article><span>01</span><b>Invite the walk</b><p>Set a distance goal and offer that feels right for your business.</p></article><article><span>02</span><b>Welcome the arrival</b><p>See active shared journeys and confirm pickup or redemption securely.</p></article><article><span>03</span><b>Learn and grow</b><p>Use campaign, order and journey insights to understand what brings people back.</p></article></div></section>
+      <section className="featureShowcase" id="features" aria-labelledby="featureHeading">
+        <div className="featureHeading"><div><small>THE WHOLE EXPERIENCE</small><h2 id="featureHeading">More than a walk.<br/><em>A world of possibilities.</em></h2></div><p>From the first spark of curiosity to your next favourite place. Everything you need to make every step count.</p></div>
+        <div className="coreFeatureGrid">
+          <article className="coreFeature featureDiscovery"><span className="featureIcon"><Compass/></span><small>01 · FIND YOUR NEXT FAVOURITE</small><h3>Good places.<br/>Great reasons to go.</h3><p>Explore nearby restaurants, cafés and bakeries on a map or in a list. Filter by cuisine, diet, distance and accessibility.</p><div className="featureTags"><span>Nearby discoveries</span><span>Your preferences</span><span>Map & list</span></div></article>
+          <article className="coreFeature featureAssistant"><span className="featureIcon"><BrainCircuit/></span><small>02 · ASK. DISCOVER. GO.</small><h3>A little help finding<br/>just the right place.</h3><p>Tell the AI assistant what you’re in the mood for and turn everyday requests into restaurant discoveries.</p><div className="featurePrompt">“Find a cosy café for my next walk.”<ArrowUpRight/></div></article>
+          {[
+            {Icon:Route, label:"03 · THE JOURNEY", title:"Take the scenic route.", copy:"Preview a pedestrian route, follow your walking journey and verify your arrival at the destination."},
+            {Icon:TicketPercent, label:"04 · THE REWARD", title:"Steps worth celebrating.", copy:"Unlock real-world coupons when you reach a walking goal. Keep rewards in your wallet and redeem them at the counter."},
+            {Icon:Utensils, label:"05 · THE MENU", title:"Find your next favourite bite.", copy:"Browse menus, filter dishes by diet, check allergens and put together a preorder for your destination."},
+            {Icon:Activity, label:"06 · YOUR PROGRESS", title:"Keep the momentum going.", copy:"Follow your progress and explore the leaderboard for another reason to make movement part of your day."},
+            {Icon:Store, label:"07 · LOCAL BUSINESSES", title:"Turn walkers into regulars.", copy:"Manage menus, publish offers and walking challenges, confirm redemptions and explore campaign and journey insights."},
+            {Icon:ShieldCheck, label:"08 · ROAD INTELLIGENCE", title:"See the streets more clearly.", copy:"Explore road signals and feedback in the Road Intelligence dashboard to understand the places people walk."},
+          ].map(({Icon,label,title,copy})=><article className="coreFeature" key={label}><span className="featureIcon"><Icon/></span><small>{label}</small><h3>{title}</h3><p>{copy}</p></article>)}
         </div>
-        <section id="partners">
-          <h2>Run a restaurant?</h2>
-          <p>Share your menu and offer walking rewards to people nearby.</p>
-          <div>
-            <button onClick={()=>enter("restaurant",true)}>Sign up your restaurant <ArrowUpRight/></button>
-            <button onClick={()=>enter("restaurant",false)}>Sign in</button>
-          </div>
-          <Notice message={error}/>
-        </section>
-        <section><small>Admin</small><h2>Road Intelligence</h2><p>Review reported road segments and completed walking sessions.</p><button onClick={()=>{if(auth)enter("admin",false);else{sessionStorage.setItem("adminPreview","true");location.assign("/admin/roads")}}}>Open admin dashboard</button></section>
-      </div>
-    </>
+        <div className="featureClosing"><span>A destination. A little movement. Something to look forward to.</span><button onClick={()=>enter("customer",true)}>Find your next step <ArrowUpRight/></button></div>
+      </section>
+<section className="awsSection" id="aws"><div className="sectionIntro"><small>IMPLEMENTED AWS ARCHITECTURE</small><h2>Every step, powered<br/><em>by intelligence.</em></h2><p>Explore the real path behind BeyondSteps. Select a workflow to see only its active data flow while the complete architecture remains visible.</p></div><div className="awsTabs" role="tablist" aria-label="AWS workflows">{Object.entries(workflows).map(([key,w])=><button key={key} role="tab" aria-selected={awsWorkflow===key} className={awsWorkflow===key?"active":""} onClick={()=>setAwsWorkflow(key)}>{w.label}</button>)}</div><div className="awsWorkflowNote" role="status"><b>{currentWorkflow.label}</b><span>{currentWorkflow.summary}</span></div><div className="awsCloudBoundary"><span className="cloudLabel">AWS CLOUD · BEYONDSTEPS REGION</span><div className="awsFlow"><div className="awsFlowRow"><div className={'awsBox appBox '+(currentWorkflow.active.includes("app")?"isActive":"isDim")}><b>Consumer app</b><span>Amplify-hosted React PWA</span></div><i>→</i><div className={'awsBox '+(currentWorkflow.active.includes("auth")?"isActive":"isDim")}><b>Amazon Cognito</b><span>OIDC + PKCE identity</span></div><i>→</i><div className={'awsBox '+(currentWorkflow.active.includes("api")?"isActive":"isDim")}><b>API Gateway</b><span>JWT-protected HTTP API</span></div><i>→</i><div className={'awsBox lambdaBox '+(currentWorkflow.active.includes("lambda")?"isActive":"isDim")}><b>AWS Lambda</b><span>Transaction and journey engine</span></div></div><div className="awsBranches"><article className={currentWorkflow.active.includes("data")?"isActive":"isDim"}><Database/><b>DynamoDB</b><span>Operational state: offers, journeys, inventory, tokens and road signals.</span><small>IMPLEMENTED</small></article><article className={currentWorkflow.active.includes("location")?"isActive":"isDim"}><MapPinned/><b>Amazon Location</b><span>Browser maps and pedestrian route calculations with arrival signals.</span><small>IMPLEMENTED</small></article><article className={currentWorkflow.active.includes("bedrock")?"isActive":"isDim"}><BrainCircuit/><b>Amazon Bedrock</b><span>Nova-powered interpretation of restaurant discovery requests.</span><small>IMPLEMENTED</small></article><article className={currentWorkflow.active.includes("events")?"isActive":"isDim"}><Bell/><b>EventBridge + SNS</b><span>Scheduled expiry, campaign and re-engagement notifications.</span><small>IMPLEMENTED</small></article><article className={currentWorkflow.active.includes("s3")?"isActive":"isDim"}><Leaf/><b>Amazon S3</b><span>Encrypted restaurant photo storage with signed access.</span><small>IMPLEMENTED</small></article><article className={currentWorkflow.active.includes("monitor")?"isActive":"isDim"}><Activity/><b>CloudWatch</b><span>Lambda logs and invocation-failure alarm.</span><small>IMPLEMENTED</small></article></div></div></div><p className="awsBoundaryNote"><span/> Unselected services stay visible but dimmed. No planned integrations are shown as live.</p></section>
+      <section className="impactSection"><div><small>WHY IT MATTERS</small><h2>A healthier habit can<br/><em>move a whole neighbourhood</em></h2></div><div className="impactGrid"><article><HeartPulse/><b>Social</b><span>Make daily movement approachable, joyful and shared.</span></article><article><Leaf/><b>Environmental</b><span>Make short local trips more walkable before reaching for a vehicle.</span></article><article><Utensils/><b>Local business</b><span>Help independent restaurants earn attention from nearby walkers.</span></article></div></section>
+      <section className="closingSection"><small>YOUR NEXT STEP IS ALREADY HERE</small><h2>Your healthier tomorrow<br/>starts with <em>your next step.</em></h2><p>Choose a small walk. Let the rest unfold.</p><button onClick={()=>enter("customer",true)}>Begin with BeyondSteps <ArrowUpRight/></button><Notice message={error}/></section>
+      <section className="adminLink"><small>For the demo team</small><button onClick={()=>{if(auth)enter("admin",false);else{sessionStorage.setItem("adminPreview","true");location.assign("/admin/roads")}}}>Open Road Intelligence</button></section>
+    </div>
   );
 }
 const sample = { lat: 12.9674, lon: 77.6372 };
