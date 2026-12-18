@@ -98,10 +98,17 @@ function RouteTrace({route}:{route:any}){
 function PastRoutes(){
  const [routes,setRoutes]=useState<any[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState(true),[selected,setSelected]=useState('')
  async function load(){setBusy(true);setError('');try{const data=await api<any[]>('/roads/past-routes');setRoutes(data);setSelected(current=>data.some(r=>r.id===current)?current:data[0]?.id??'')}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
- useEffect(()=>{void load()},[])
+ useEffect(()=>{
+  void load()
+  const refresh=()=>{if(document.visibilityState==='visible')void load()}
+  window.addEventListener('focus',refresh)
+  document.addEventListener('visibilitychange',refresh)
+  const timer=window.setInterval(()=>{if(document.visibilityState==='visible')void load()},30000)
+  return ()=>{window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);window.clearInterval(timer)}
+ },[])
  const route=routes.find(r=>r.id===selected),durations=route?.walkSession?.track??[],maxSpeed=Math.max(1,...durations.map((p:any)=>p.speedKmh??0))
  const mean=routes.filter(r=>Number.isFinite(r.walkSession?.averageSpeedKmh)),average=mean.length?mean.reduce((n,r)=>n+r.walkSession.averageSpeedKmh,0)/mean.length:0
- return <section className="pastRoutesPanel"><div className="pastRoutesTitle"><div><h2>Past routes</h2><p>Completed walk sessions with recorded GPS and verification signals.</p><small>{demo?'Demo workspace · shared test data':'Live workspace · administrator access'}</small></div><button type="button" disabled={busy} onClick={()=>void load()}>{busy?'Loading…':'Refresh routes'}</button></div>
+ return <section className="pastRoutesPanel"><div className="pastRoutesTitle"><div><h2>Past routes</h2><p>Completed walk sessions with recorded GPS and verification signals.</p><small>{demo?'Demo workspace · shared test data':'Live workspace · authenticated access'}</small></div><button type="button" disabled={busy} onClick={()=>void load()}>{busy?'Loading…':'Refresh routes'}</button></div>
   {error&&<p role="alert">Could not load past routes: {error}</p>}
   <div className="pastRouteKpis"><div><small>COMPLETED WALKS</small><strong>{routes.length}</strong></div><div><small>VERIFIED</small><strong>{routes.filter(r=>r.verification?.status==='Verified').length}</strong></div><div><small>AVERAGE SESSION SPEED</small><strong>{average.toFixed(1)} km/h</strong></div></div>
   {!busy&&!routes.length&&!error&&<p className="slab">No completed walking sessions in this workspace yet. New completed walks will appear here.</p>}

@@ -3,7 +3,7 @@ import {feedback,intelligence,pastRoutes} from './roads'
 import {z} from 'zod'
 import {randomUUID} from 'node:crypto'
 import {Engine,Problem,customerView,hash,fail,fixSchema,write} from './engine'
-import {member,publish,redeem,dashboard,venueId,registerRestaurant,restaurantProfiles} from './merchant'
+import {member,publish,redeem,dashboard,venueId,registerRestaurant,restaurantProfiles,updateRestaurant,deleteRestaurant} from './merchant'
 import {conditions,route} from './providers'
 import {venues,menuForVenue,type VenueRecord} from '../../packages/contracts/catalog'
 import {CloudStore,type Store} from './store'
@@ -23,7 +23,7 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  const q=req.query??{},pieces=path.split('/'),id=pieces[2],action=pieces[3];let result:unknown
  if((path==='/roads'||path==='/merchant/roads')&&method==='GET')result=await intelligence(e)
  else if(path==='/assistant/recommendations'&&method==='POST')result=await recommend(e,input)
- else if(path==='/roads/past-routes'&&method==='GET'){if(demo?req.headers['x-demo-role']!=='admin':!req.admin)fail(403,'ADMIN_REQUIRED','Past route GPS requires an administrator account.');result=await pastRoutes(e)}
+ else if(path==='/roads/past-routes'&&method==='GET'){result=await pastRoutes(e)}
  else if((path==='/roads/photo'||path==='/merchant/roads/photo')&&method==='GET')result=(await db.get(e.key('roadPhotos#'+hash(e.space+":"+e.user)),z.string().uuid().parse(q.id)))?.data??{}
  else if(path==='/venues'&&method==='GET'){const rows=await db.list('catalog#venues'),existing=new Set(rows.map(r=>r.sk)),missing=venues.filter(v=>!existing.has(v.id));if(missing.length)await db.commit(missing.map(v=>write('catalog#venues',v.id,undefined,v)));const records=await db.list('catalog#venues');result=await Promise.all(records.map(r=>r.data as VenueRecord).filter(v=>!q.area||v.area===q.area).map(v=>presentVenue(e,v)))}
  else if(path==='/leaderboard/weekly'&&method==='GET'){
@@ -78,6 +78,8 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  if(current.data.venue!==venue)fail(403,'WRONG_VENUE','This campaign belongs to another venue.')
  result=await publish(e,{...current.data,status:'paused',end:Math.max(current.data.start+1,Math.min(current.data.end,e.now()))})
  }
+ else if(path==='/merchant/profile'&&method==='PUT')result=await updateRestaurant(e,{...input,venue})
+ else if(path==='/merchant/profile'&&method==='DELETE')result=await deleteRestaurant(e,venue)
  else if(path==='/merchant/settings'){const pk=e.key('settings'),row=await db.get(pk,venue),profile=venues.find(v=>v.id===venue)??(await db.get('catalog#venues',venue))?.data;if(method==='GET')result=row?.data??{hours:profile?.hours??'08:00–20:00',access:profile?.stepFree?'Step-free entrance':'Entrance has a step'}
  else if(method==='POST'){const data=z.object({hours:z.string().trim().min(2).max(100),access:z.string().trim().min(2).max(160)}).parse(input);if(!await db.commit([write(pk,venue,row,data)]))fail(409,'BUSY','Settings changed. Reload and retry.');result=data}else fail(405,'METHOD','Unknown method.')}
  else if(method==='POST'&&pieces[2]==='redeem'&&['preview','confirm'].includes(action))result=await redeem(e,venue,z.string().parse(input.token),action==='confirm')

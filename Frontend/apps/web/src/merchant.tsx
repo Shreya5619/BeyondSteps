@@ -383,22 +383,32 @@ function Campaigns({
 }
 function VenueSettings({ venue }: { venue: string }) {
   const d = useData("/merchant/settings?venue=" + venue),
+    profile = useData<VenueRecord>("/venue/" + venue),
     a = useAction(),
     [saved, setSaved] = useState(false);
   return (
     <section className="slab">
       <h2>Venue settings</h2>
-      {d.value && (
+      {d.value && profile.value && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
             const data = Object.fromEntries(new FormData(e.currentTarget));
             a.run(async () => {
-              await api("/merchant/settings", { venue, ...data });
+              await api("/merchant/profile", { venue, ...data, lat:Number(data.lat), lon:Number(data.lon), stepFree:data.stepFree === "true", food:data.food }, undefined, "PUT");
+              await api("/merchant/settings", { venue, hours:data.hours, access:data.access });
               setSaved(true);
             });
           }}
         >
+          <label>Restaurant name<input required name="name" defaultValue={profile.value.name} /></label>
+          <label>Description<textarea name="description" defaultValue={profile.value.description} /></label>
+          <label>Area<input required name="area" defaultValue={profile.value.area} /></label>
+          <label>Address<input required name="address" defaultValue={profile.value.address} /></label>
+          <label>Latitude<input required type="number" step="any" name="lat" defaultValue={profile.value.lat} /></label>
+          <label>Longitude<input required type="number" step="any" name="lon" defaultValue={profile.value.lon} /></label>
+          <label>Food type<select name="food" defaultValue={profile.value.food}>{restaurantTypes.map(x=><option key={x}>{x}</option>)}</select></label>
+          <label><input type="checkbox" name="stepFree" value="true" defaultChecked={profile.value.stepFree}/> Step-free entrance</label>
           <label>
             Opening hours
             <input required name="hours" defaultValue={d.value.hours} />
@@ -412,6 +422,7 @@ function VenueSettings({ venue }: { venue: string }) {
           {saved && <p role="status">Settings saved.</p>}
         </form>
       )}
+      {profile.value && <button className="danger" type="button" onClick={()=>{if(confirm("Delete this restaurant and its offers?"))a.run(async()=>{await api("/merchant/profile?venue="+encodeURIComponent(venue),undefined,undefined,"DELETE");location.href="/merchant/dashboard"})}}>Delete restaurant</button>}
       <Notice message={d.error || a.error} />
     </section>
   );
