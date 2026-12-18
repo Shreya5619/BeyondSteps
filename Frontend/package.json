@@ -17,6 +17,7 @@
     "deploy": "node scripts/deploy.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.1193.0",
     "@aws-sdk/client-dynamodb": "^3.950.0",
     "@aws-sdk/client-geo-routes": "^3.950.0",
     "@aws-sdk/client-s3": "^3.1192.0",

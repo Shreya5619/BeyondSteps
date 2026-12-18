@@ -1,3 +1,4 @@
+import {RestaurantAssistant} from './assistant'
 import {ArrowUpRight,Footprints as Walk,Utensils,TicketPercent} from "lucide-react";
 import React, { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -322,6 +323,7 @@ export function Explore() {
         <Compass size={16} /> BENGALURU FIELD GUIDE
       </span>
       <h1>Explore <em>restaurants</em></h1>
+      <RestaurantAssistant/>
       <div className="filters">
         <label className="search">
           <Search />

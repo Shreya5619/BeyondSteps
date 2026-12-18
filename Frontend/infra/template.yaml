@@ -116,7 +116,9 @@
       "Properties": {
         "GroupName": "beyondsteps-admins",
         "Description": "Authorized access to platform administration and walker GPS history.",
-        "UserPoolId": {"Ref": "Pool"}
+        "UserPoolId": {
+          "Ref": "Pool"
+        }
       }
     },
     "Domain": {
@@ -253,7 +255,8 @@
             },
             "PHOTO_BUCKET": {
               "Ref": "RestaurantPhotos"
-            }
+            },
+            "BEDROCK_MODEL_ID": "amazon.nova-lite-v1:0"
           }
         },
         "Policies": [
@@ -290,6 +293,13 @@
                 ],
                 "Resource": {
                   "Fn::Sub": "${RestaurantPhotos.Arn}/*"
+                }
+              },
+              {
+                "Effect": "Allow",
+                "Action": "bedrock:InvokeModel",
+                "Resource": {
+                  "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/amazon.nova-lite-v1:0"
                 }
               }
             ]

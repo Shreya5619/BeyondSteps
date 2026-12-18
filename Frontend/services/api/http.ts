@@ -1,3 +1,4 @@
+import {recommend} from './recommendations'
 import {feedback,intelligence,pastRoutes} from './roads'
 import {z} from 'zod'
 import {randomUUID} from 'node:crypto'
@@ -21,6 +22,7 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  let input:any={};if(req.body){try{input=JSON.parse(req.body)}catch{fail(400,'BAD_JSON','Invalid JSON.')}if(!input||typeof input!=='object'||Array.isArray(input))fail(422,'BAD_INPUT','Expected a JSON object.')}
  const q=req.query??{},pieces=path.split('/'),id=pieces[2],action=pieces[3];let result:unknown
  if((path==='/roads'||path==='/merchant/roads')&&method==='GET')result=await intelligence(e)
+ else if(path==='/assistant/recommendations'&&method==='POST')result=await recommend(e,input)
  else if(path==='/roads/past-routes'&&method==='GET'){if(demo?req.headers['x-demo-role']!=='admin':!req.admin)fail(403,'ADMIN_REQUIRED','Past route GPS requires an administrator account.');result=await pastRoutes(e)}
  else if((path==='/roads/photo'||path==='/merchant/roads/photo')&&method==='GET')result=(await db.get(e.key('roadPhotos#'+hash(e.space+":"+e.user)),z.string().uuid().parse(q.id)))?.data??{}
  else if(path==='/venues'&&method==='GET'){const rows=await db.list('catalog#venues'),existing=new Set(rows.map(r=>r.sk)),missing=venues.filter(v=>!existing.has(v.id));if(missing.length)await db.commit(missing.map(v=>write('catalog#venues',v.id,undefined,v)));const records=await db.list('catalog#venues');result=await Promise.all(records.map(r=>r.data as VenueRecord).filter(v=>!q.area||v.area===q.area).map(v=>presentVenue(e,v)))}
