@@ -11,7 +11,7 @@ export async function conditions(e:Engine,area:string){const v=venues.find(v=>v.
  const data={temp:w.temperature_2m,aqi:a.us_aqi,time:Math.min(w.time,a.time)*1000,fetched:now,source:'Open-Meteo · CAMS',stale:now-Math.min(w.time,a.time)*1000>7200000}
  await e.db.commit([write('conditions',v.area,row,data)]);return data
  }catch{return row?{...row.data,stale:true}:{temp:null,aqi:null,time:null,stale:true,source:'Conditions unavailable'}}}
-export async function route(e:Engine,venue:string,from:{lat:number,lon:number},targetKm?:number){const v=venues.find(v=>v.id===venue)??(await e.db.get('catalog#venues',venue))?.data;if(!v)fail(404,'NOT_FOUND','Unknown venue.')
+export async function route(e:Engine,venue:string,from:{lat:number,lon:number},targetKm?:number,avoidSegment?:string){const v=venues.find(v=>v.id===venue)??(await e.db.get('catalog#venues',venue))?.data;if(!v)fail(404,'NOT_FOUND','Unknown venue.')
  const direct=metres(from,v),origin=[from.lon,from.lat],destination=[v.lon,v.lat]
  const useAwsRoutes=process.env.USE_AWS_ROUTES==='true'||!!process.env.AWS_LAMBDA_FUNCTION_NAME
  const simulated=e.space.startsWith('demo:')&&!useAwsRoutes
@@ -57,7 +57,7 @@ export async function route(e:Engine,venue:string,from:{lat:number,lon:number},t
     if(routes.filter(r=>r.distance>=target).length>=2)break
    }
   }
-  const chosen=await balanced(e,routes,target)
-  return {...chosen,targetKm,meetsTarget:chosen.distance>=target}
- }catch{return {distance:direct,line:[origin,destination],source:'Walking route unavailable; straight-line estimate',targetKm,meetsTarget:false,unavailable:true}}
+  const chosen=await balanced(e,routes,target,avoidSegment)
+  return {...chosen,targetKm,meetsTarget:chosen.distance>=target,reason:avoidSegment?(chosen.reason??'Route avoids the reported unsafe road segment.'):chosen.reason}
+ }catch(error){if(useAwsRoutes)console.warn('[CalculateRoutes] Amazon Location failed; using straight-line estimate.',error);return {distance:direct,line:[origin,destination],source:'Walking route unavailable; straight-line estimate',targetKm,meetsTarget:false,unavailable:true}}
 }

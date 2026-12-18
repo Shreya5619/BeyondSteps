@@ -18,7 +18,7 @@ const name=(i:number)=>'Route '+String.fromCharCode(65+i)
 const stamp=(t:number)=>new Date(t).toLocaleString()
 const count=(n:number,label:string)=>n+' '+label+(n===1?'':'s')
 const short=(k:string)=>k.slice(0,8).toUpperCase()
-function Heatmap({data,choose,onError}:{data:Snapshot,choose:(s:string)=>void,onError:(message:string)=>void}){
+function Heatmap({data,choose,selectedRoute,onRouteSelect,onError}:{data:Snapshot,choose:(s:string)=>void,selectedRoute:number,onRouteSelect:(i:number)=>void,onError:(message:string)=>void}){
  const div=useRef<HTMLDivElement>(null)
  useEffect(()=>{
   const options=data.route.alternatives??[]
@@ -26,7 +26,7 @@ function Heatmap({data,choose,onError}:{data:Snapshot,choose:(s:string)=>void,on
   const bounds=new maplibregl.LngLatBounds()
   const features=options.slice().reverse().flatMap(o=>o.parts.flatMap(({key,line})=>{
     for(const pt of line)bounds.extend(pt as [number,number])
-    return line.slice(1).map((pt,i)=>({type:'Feature' as const,geometry:{type:'LineString' as const,coordinates:[line[i],pt]},properties:{key,color:colors[band(data.segments.find(s=>s.key===key)?.quality)],quality:data.segments.find(s=>s.key===key)?.quality??null}}))
+    return line.slice(1).map((pt,i)=>({type:'Feature' as const,geometry:{type:'LineString' as const,coordinates:[line[i],pt]},properties:{key,route:o.index,color:colors[band(data.segments.find(s=>s.key===key)?.quality)],quality:data.segments.find(s=>s.key===key)?.quality??null}}))
   }))
   if(!features.length)return
   let map:maplibregl.Map
@@ -43,12 +43,20 @@ function Heatmap({data,choose,onError}:{data:Snapshot,choose:(s:string)=>void,on
     if(map.getSource('sections'))return
     map.addSource('sections',{type:'geojson',data:{type:'FeatureCollection',features}})
     map.addLayer({id:'quality',type:'line',source:'sections',paint:{'line-color':['get','color'],'line-width':5,'line-opacity':0.88}})
+    map.addLayer({id:'route-highlight',type:'line',source:'sections',filter:['==',['get','route'],selectedRoute],paint:{'line-color':'#13a65b','line-width':12,'line-opacity':1,'line-blur':0.3}})
+    map.addLayer({id:'selected-quality',type:'line',source:'sections',filter:['==',['get','route'],selectedRoute],paint:{'line-color':['get','color'],'line-width':5,'line-opacity':1}})
   })
-  map.on('click','quality',e=>choose(e.features![0].properties.key))
+  map.on('click','quality',e=>{
+   const feature=e.features?.[0]
+   const selected=feature?.properties?.key
+   const route=Number(feature?.properties?.route)
+   if(Number.isFinite(route))onRouteSelect(route)
+   if(typeof selected==='string')choose(selected)
+  })
     map.on('mouseenter','quality',()=>map.getCanvas().style.cursor='pointer')
     map.on('mouseleave','quality',()=>map.getCanvas().style.cursor='')
   return ()=>map.remove()
- },[data,choose])
+ },[data,choose,onRouteSelect,selectedRoute])
  return <div ref={div} style={{height:360,borderRadius:16}}/>
 }
 function Counts({items}:{items:string[]}){
@@ -67,13 +75,15 @@ export function Roads(){
  const [venueList,setVenues]=useState<any[]>([...venues])
  const [locating,setLocating]=useState(false),[base,save]=useState<Snapshot|undefined>(()=>JSON.parse(sessionStorage.getItem(storage)||'null'))
  const [key,choose]=useState(''),[error,show]=useState(''),[mapError,showMapError]=useState(''),[busy,wait]=useState(false)
+ const [selectedRoute,setSelectedRoute]=useState<number>()
+ const evidenceRef=useRef<HTMLElement>(null)
  useEffect(()=>{void api<any[]>('/venues').then(v=>setVenues(v)).catch(()=>setVenues([...venues]))},[])
  async function useMyLocation(){setLocating(true);try{const p=await new Promise<GeolocationPosition>((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:12000}));setQuery({...query,from:{lat:p.coords.latitude,lon:p.coords.longitude}})}catch(e){show(e instanceof GeolocationPositionError?'Allow location access and try again.':String(e))}finally{setLocating(false)}}
  async function run(q:Query){
    wait(true);show('')
    try{
      const route=await api('/routes/preview',q),stats=await api('/roads')
-     set({...stats,route,query:q})
+     set({...stats,route,query:q});setSelectedRoute(undefined)
    }catch(e){show(String(e))}finally{wait(false)}
  }
  useEffect(()=>{void run(query)},[])
@@ -89,6 +99,7 @@ export function Roads(){
    return ()=>{active=false;clearInterval(timer)}
  },[data,busy])
  const options=data?.route.alternatives??[]
+ const activeRoute=options.find(o=>o.index===selectedRoute)??options.find(o=>o.selected)
  const keys=[...new Set([...options.flatMap(o=>o.parts.map(p=>p.key)),...data?.segments.map(s=>s.key)??[]])]
  const active=keys.includes(key)?key:keys[0]
  const segment=data?.segments.find(s=>s.key===active)
@@ -97,6 +108,10 @@ export function Roads(){
  const winner=same?.route.alternatives?.[0]
  const comparable=winner&&options.length===same?.route.alternatives?.length&&options.every(o=>same?.route.alternatives?.some(b=>b.geometry===o.geometry))
  const previous=same?.segments.find(s=>s.key===active)
+ useEffect(()=>{
+   if(!active||!evidenceRef.current)return
+   evidenceRef.current.scrollIntoView({behavior:'smooth',block:'nearest'})
+ },[active])
  function baseline(){
   try{sessionStorage.setItem(storage,JSON.stringify(data));save(data)}catch{show('Browser storage is full. Export the comparison instead.')}
  }
@@ -119,7 +134,8 @@ export function Roads(){
  <p>{data.route.source} · {stamp(data.now)} · {data.query.venue} from {data.query.from.lat}, {data.query.from.lon} · minimum {data.query.targetKm} km</p>
  <button onClick={baseline}>{base?'Replace baseline':'Save baseline in this tab'}</button> <a download="road-evidence.json" href={'data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify({demo,before:base,after:data},null,2))}>Export evidence including trip coordinates</a>
  <h2>Road quality map</h2>
- {options.length?<Heatmap data={data} choose={choose} onError={showMapError}/>:<p>No qualifying routes available. Try a shorter minimum or another starting point.</p>}
+ {options.length?<Heatmap data={data} choose={choose} selectedRoute={activeRoute?.index??-1} onRouteSelect={setSelectedRoute} onError={showMapError}/>:<p>No qualifying routes available. Try a shorter minimum or another starting point.</p>}
+ {options.length>0&&<div className="routeChoices" aria-label="Choose route">{options.map(o=><button type="button" key={o.index} aria-pressed={activeRoute?.index===o.index} className={activeRoute?.index===o.index?'activeRoute':''} onClick={()=>setSelectedRoute(o.index)}>{name(o.index)}{activeRoute?.index===o.index?' · Highlighted':''}</button>)}</div>}
  <p>{labels.map((l,i)=><span key={l}><b style={{color:colors[i]}}>●</b> {l}　</span>)}Routes use equal line widths. Each segment is coloured by its road quality score.</p>
  <p>Click a section to inspect its approximate 90 m GPS area. Nearby streets may share reports. GPS supports proximity only. Reports are unverified.</p>
  <section className="slab">
@@ -130,7 +146,7 @@ export function Roads(){
  {options.map(o=><div className="roadRow" key={o.index}><strong>{name(o.index)} {o.selected?'· Selected':'· Alternative'}</strong> {Math.round(o.distance)} m · Quality {o.quality==null?'unknown':o.quality+'/100'} · {o.coverage}% rated · {count(o.steps,'step')} · Rank score {o.score.toFixed(3)}</div>)}
  <p>Highest score wins. We average ratings by distance, add 40% of the worst negative rating, then subtract proportional extra distance and 0.002 per navigation step. Unknown areas count as neutral.</p>
  </section>
- <div className="roadGrid"><section className="slab">
+ <div className="roadGrid"><section className="slab" ref={evidenceRef}>
  <h2>Segment evidence</h2>
  <select aria-label="Segment" value={active??''} onChange={e=>choose(e.target.value)}>{keys.map(k=><option key={k} value={k}>{short(k)} · {data.segments.find(s=>s.key===k)?.quality??'Unrated'} {options.filter(o=>o.parts.some(p=>p.key===k)).map(o=>name(o.index)).join(', ')}</option>)}</select>
  <h3>{segment?segment.quality+'/100':'Unrated'} ? Route rating {segment?.routeQuality??50}/100 {same&&' · Before '+(previous?.quality??'unrated')}</h3>

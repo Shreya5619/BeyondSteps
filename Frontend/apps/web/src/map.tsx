@@ -18,7 +18,7 @@ const mapKey =
 const mapRegion =
   (window.FROST?.mapRegion ??
     import.meta.env.VITE_MAP_REGION ??
-    "ap-south-1") as string;
+    "us-east-1") as string;
 
 export function styleUrl(): string {
   if (mapKey) {
@@ -46,7 +46,7 @@ export default function Atlas({
 }: {
   items: readonly VenueRecord[];
   line?: number[][];
-  position?: { lat: number; lon: number };
+  position?: { lat: number; lon: number; heading?:number|null };
   roadSegments?: { key: string; reportKey?: string; line: number[][] }[];
   selectedRoadSegment?: string;
   onRoadSegmentSelect?: (key: string) => void;
@@ -146,6 +146,7 @@ export default function Atlas({
           "circle-stroke-color": "#ffffff",
         },
       });
+      m.addLayer({id:POSITION_SOURCE+"-heading",type:"symbol",source:POSITION_SOURCE,layout:{"text-field":"▲","text-size":30,"text-allow-overlap":true,"text-rotate":["get","heading"],"text-rotation-alignment":"map"},paint:{"text-color":"#174d9b","text-halo-color":"#ffffff","text-halo-width":2}});
 
       readyRef.current = true;
 
@@ -250,7 +251,7 @@ export default function Atlas({
       features: [
         {
           type: "Feature",
-          properties: {},
+          properties: {heading:position.heading??0},
           geometry: {
             type: "Point",
             coordinates: [position.lon, position.lat],
@@ -269,7 +270,7 @@ export default function Atlas({
       type: "FeatureCollection",
       features: (roadSegments ?? []).filter(s => s.line.length > 1).map(s => ({
         type: "Feature" as const,
-        properties: { key: s.reportKey ?? s.key },
+        properties: { key: s.key },
         geometry: { type: "LineString" as const, coordinates: s.line },
       })),
     });

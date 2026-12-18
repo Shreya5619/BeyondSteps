@@ -37,6 +37,7 @@
       "Properties": {
         "KeyName": "beyondsteps-browser-map",
         "NoExpiry": true,
+        "ForceUpdate": true,
         "Description": "Browser map rendering for the BeyondSteps hosted app.",
         "Restrictions": {
           "AllowActions": [
@@ -50,7 +51,9 @@
           "AllowReferers": [
             {
               "Fn::Sub": "https://main.${Hosting.DefaultDomain}/*"
-            }
+            },
+            "http://localhost:5173/*",
+            "http://127.0.0.1:5173/*"
           ]
         }
       }

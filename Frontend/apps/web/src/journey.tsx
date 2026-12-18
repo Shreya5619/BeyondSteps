@@ -14,10 +14,12 @@ import {
 import { venues, menuForVenue, type VenueRecord } from "../../../packages/contracts/catalog";
 import { api, auth, demo, useData, useAction } from "./client";
 import { Atlas, Notice, locate, PreorderPicker } from "./discover";
+import "./journey.css";
 const couponTime = (time:number) => new Date(time).toLocaleString("en-IN",{
   day:"numeric",month:"short",hour:"numeric",minute:"2-digit"
 });
 const statusLabels:Record<string,string> = {reserved:"Ready to start",active:"Walking",available:"Ready to redeem",used:"Redeemed",expired:"Expired",cancelled:"Cancelled"};
+function turnCue(instruction:string){const text=instruction.toLowerCase();if(text.includes('left'))return {icon:'↰',label:'Left'};if(text.includes('right'))return {icon:'↱',label:'Right'};if(text.includes('u-turn')||text.includes('uturn'))return {icon:'↶',label:'U-turn'};if(text.includes('arriv'))return {icon:'●',label:'Arrive'};return {icon:'↑',label:'Continue'}}
 export function Wallet() {
   const w = useData<any[]>("/wallet"),
     catalog = useData<VenueRecord[]>("/venues"),
@@ -98,6 +100,8 @@ export function Journey() {
   const [selectedRoadSegment, setSelectedRoadSegment] = useState("");
   const [roadIssue, setRoadIssue] = useState("");
   const [roadReportMessage, setRoadReportMessage] = useState("");
+  const [avoidSegment,setAvoidSegment]=useState("");
+  const [preferShortest,setPreferShortest]=useState(false);
   useEffect(() => {
     const timer = setInterval(() => setTick(Date.now()), 1000);
     const hide = () => setVisible(!document.hidden);
@@ -111,16 +115,8 @@ export function Journey() {
     v =
       catalog.value?.find((v) => v.id === j?.venue) ??
       venues.find((v) => v.id === j?.venue);
-  const hasReportArea=!!selectedRoadSegment&&!!j?.sections?.some((s:any)=>s.key===selectedRoadSegment);
-  useEffect(()=>{
-    if(!selectedRoadSegment||!j?.sections?.length||j.sections.some((s:any)=>s.key===selectedRoadSegment))return;
-    const parts=route?.alternatives?.find((x:any)=>x.selected)?.parts??[];
-    const selectedPart=parts.find((part:any)=>part.key===selectedRoadSegment);
-    if(selectedPart){
-      const current=reportSegmentKey(selectedPart,j.sections);
-      if(current!==selectedRoadSegment)setSelectedRoadSegment(current);
-    }
-  },[j?.sections,route,selectedRoadSegment]);
+  const hasReportArea=!!selectedRoadSegment;
+  function selectRoadSegment(segment:string){setSelectedRoadSegment(segment);setRoadIssue(current=>current||'Safety issue')}
   useEffect(() => {
     if (!j?.order || !["reserved", "active"].includes(j.state)) return;
     const timer = setInterval(() => api(path).then(d.set).catch(e=>setMessage(e.message)), 10000);
@@ -147,7 +143,7 @@ export function Journey() {
       return;
     let active = true;
     setRouteError("");
-      api("/routes/preview", { venue: v.id, targetKm: Math.max(0, j.targetKm - (j.distance / 1000)), from: origin })
+      api("/routes/preview", { venue: v.id, targetKm: Math.max(0, j.targetKm - (j.distance / 1000)), from: origin, avoidSegment:preferShortest?undefined:avoidSegment })
       .then((r) => {
         if (active) setRoute(r);
       })
@@ -157,7 +153,7 @@ export function Journey() {
     return () => {
       active = false;
     };
-  }, [v?.id, j?.targetKm, j?.mode, origin, retry]);
+  }, [v?.id, j?.targetKm, j?.mode, origin, retry, avoidSegment,preferShortest]);
   async function start() {
     if (!navigator.geolocation) throw Error("GPS is unavailable on this device.");
     d.set(await api(path + "/start", {}));
@@ -252,8 +248,9 @@ export function Journey() {
                 <>
                   <div className="navigation-banner" role="status">
                     <strong>{route.steps?.[0]?.instruction ?? "Continue toward your destination"}</strong>
-                    <span>{route.steps?.[0]?.distance ? `${Math.round(route.steps[0].distance)} m` : "Follow the orange route"} · ETA {route.durationSeconds ? `${Math.max(1, Math.round(route.durationSeconds / 60))} min` : "updating"}</span>
+                    <span>{route.steps?.[0]?.distance ? `${Math.round(route.steps[0].distance)} m` : "Follow the route"} · ETA {route.durationSeconds ? `${Math.max(1, Math.round(route.durationSeconds / 60))} min` : "updating"}</span>
                   </div>
+                  <div className="turn-cues" aria-label="Upcoming walking directions">{(route.steps??[]).slice(0,3).map((step:any,i:number)=>{const cue=turnCue(step.instruction??'');return <span key={i} className={i===0?'currentTurn':''}><b>{cue.icon}</b> {cue.label}{step.distance?` · ${Math.round(step.distance)} m`:''}</span>})}</div>
                   <div className="compass" aria-label="Walking direction"><Compass style={{transform:`rotate(${heading ?? 0}deg)`}} /> {heading === null ? "Move to calibrate direction" : `${Math.round(heading)}° heading`}</div>
                   {j.speedFlag && <p className="warning">High speed detected. Please walk; vehicular-speed movement does not count toward the coupon.</p>}
                   <p>
@@ -267,26 +264,28 @@ export function Journey() {
               {routeError ? <p role="alert">{routeError} <button onClick={()=>retryRoute(n=>n+1)}>Retry route</button></p> : !route && <p>Finding a walking route…</p>}
               <Suspense fallback={<p>Loading map…</p>}>
                 <Link to="/roads" onClick={()=>sessionStorage.setItem("roadQuery",JSON.stringify({venue:v.id,from:origin,targetKm:Math.max(0,j.targetKm-j.distance/1000)}))}>Compare routes in Road Intelligence</Link>
-                <Atlas items={[v]} line={route?.line} position={j.state === "reserved" ? origin : position}
+                <Atlas items={[v]} line={route?.line} position={j.state === "reserved" ? origin : position?{...position,heading}:undefined}
                   roadSegments={(route?.alternatives?.find((x:any)=>x.selected)?.parts ?? []).map((part:any)=>({
                     ...part,
-                    reportKey:reportSegmentKey(part,j.sections??[]),
+                    reportKey:part.key,
                   }))}
-                  selectedRoadSegment={selectedRoadSegment} onRoadSegmentSelect={setSelectedRoadSegment}/>
+                  selectedRoadSegment={selectedRoadSegment} onRoadSegmentSelect={selectRoadSegment}/>
               </Suspense>
+              {j.state==="active"&&avoidSegment&&<p role="status">A road segment was reported unsafe. Showing an alternate route; this may be longer than the shortest route. <button type="button" onClick={()=>{setPreferShortest(true);setAvoidSegment("")}}>Choose shortest route instead</button></p>}
               {j.state === "active" && j.mode === "walk" && <section className="slab">
                 <h3>Report a road problem</h3>
                 <p>Tap a highlighted road segment on the map, choose what you found, then submit. The report affects only that segment.</p>
                 {!selectedRoadSegment ? <p role="status">Select a highlighted segment on the map.</p> : <p role="status">Selected road segment · {selectedRoadSegment.slice(0,10)}</p>}
-                {selectedRoadSegment && !hasReportArea && <p role="status">Waiting for an accurate GPS fix in this area before reporting.</p>}
+                {demo&&<p className="demoReportHint">Demo mode · GPS verification is off. Select any route segment to report.</p>}
                 <label>Problem<select value={roadIssue} onChange={e=>setRoadIssue(e.target.value)}>
                   <option value="">Choose a problem</option>
                   {['Insufficient lighting','Safety issue','Street dogs','Potholes','Broken footpath','Heavy traffic'].map(x=><option key={x}>{x}</option>)}
                 </select></label>
-                {!roadIssue&&<p role="status">Choose a problem to enable the report.</p>}
-                <button className="warm" disabled={a.busy||!selectedRoadSegment||!roadIssue||!hasReportArea} onClick={()=>a.run(async()=>{
-                  await api(path+"/feedback",{segment:selectedRoadSegment,issue:roadIssue});
+                {!roadIssue&&<p role="status">Choose a problem to report.</p>}
+                <button className="warm" disabled={a.busy||!selectedRoadSegment} onClick={()=>a.run(async()=>{
+                  await api(path+"/feedback",{segment:selectedRoadSegment,issue:roadIssue||'Safety issue'});
                   setRoadReportMessage("Road problem reported. It will lower this segment’s score.");
+                  setAvoidSegment(selectedRoadSegment);setPreferShortest(false);
                   setRoadIssue("");
                   setSelectedRoadSegment("");
                   d.reload();
@@ -300,12 +299,14 @@ export function Journey() {
                   {route.durationSeconds ? " · " + Math.ceil(route.durationSeconds/60) + " min" : ""} · {j.targetKm} km target
                   {!route.meetsTarget && " · Target route unavailable"}
                 </p>}
+                {route&&<div className="turn-cues" aria-label="Route directions preview">{(route.steps??[]).slice(0,3).map((step:any,i:number)=>{const cue=turnCue(step.instruction??'');return <span key={i}><b>{cue.icon}</b> {cue.label}{step.distance?` · ${Math.round(step.distance)} m`:''}</span>})}</div>}
                 <div className="actions">
                   <button disabled={a.busy} onClick={()=>a.run(async()=>{
                     const point=await locate();
                     setRoute(undefined);
                     setOrigin(point);
                   })}>Preview from my location</button>
+                  {demo&&<button type="button" disabled={a.busy} onClick={()=>a.run(async()=>{d.set(await api(path+"/simulate",{}));setMessage("Simulated arrival at "+v.name+".")})}>Simulate demo walk</button>}
                   <button className="warm" disabled={a.busy} onClick={()=>a.run(start)}>Start journey</button>
                 </div>
               </>}

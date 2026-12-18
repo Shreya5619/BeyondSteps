@@ -1,0 +1,3 @@
+.turn-cues{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}
+.turn-cues span{padding:8px 12px;border-radius:999px;background:#eef3f8;color:#24415e;font-weight:650}
+.turn-cues .currentTurn{background:#174d9b;color:white}

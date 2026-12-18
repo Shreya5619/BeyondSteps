@@ -14,7 +14,7 @@ const weights={safety:3,surface:2,footpath:2,lighting:1,traffic:1}
 type Profile={sum:number,count:number,at:number,routeSum?:number,routeCount?:number,routeAt?:number}
 const decay=(p:Profile,now:number)=>2**(-Math.max(0,now-p.at)/(60*86400000))
 
-export async function feedback(e:Engine,id:string,input:unknown){
+export async function feedback(e:Engine,id:string,input:unknown,allowUnvisitedSegment=false){
   const {photo,...data}=schema.parse(input)
   const actor=hash(e.space+":"+e.user)
   let sum=0,total=0
@@ -29,12 +29,13 @@ export async function feedback(e:Engine,id:string,input:unknown){
     if(!['active','used'].includes(j.state)||j.state==='used'&&j.reviewed)fail(409,'REVIEW','Feedback is available during the walk or after redemption.')
     const keys=Object.keys(j.areas??{})
     if(data.section!==undefined&&!keys[data.section])fail(422,'SECTION','Unknown walking section.')
-    if(data.segment&&!keys.includes(data.segment))fail(422,'SEGMENT','This road segment was not recorded on the walk.')
+    if(data.segment&&!keys.includes(data.segment)&&!allowUnvisitedSegment)fail(422,'SEGMENT','This road segment was not recorded on the walk.')
     const selected=data.issue?(data.segment?[data.segment]:data.section===undefined?[]:[keys[data.section]]):(data.section===undefined?keys:[keys[data.section]])
-    if(data.issue&&!selected.length)fail(422,'GPS_REQUIRED','Wait for an accurate GPS point and select the road area you are reporting.')
+    if(data.issue&&!selected.length&&!(allowUnvisitedSegment&&data.segment))fail(422,'GPS_REQUIRED','Select a road segment on the map before reporting it.')
     if(!selected.length&&j.state==='used')fail(422,'GPS_REQUIRED','This walk has no recorded road areas for feedback.')
     const events:Record<string,number>={}
-    const changes=await Promise.all(selected.map(async key=>{
+    const targetKeys=selected.length?selected:(data.segment?[data.segment]:[])
+    const changes=await Promise.all(targetKeys.map(async key=>{
       const pk=e.key('roads'),old=await e.db.get(pk,key)
       const p:Profile=old?.data??{sum:0,count:0,at},factor=decay(p,at)
       // Spread imprecise reports lightly across the walk.
@@ -77,9 +78,9 @@ function coverage(line:number[][]){
   return {cells,parts}
 }
 
-export async function balanced<T extends {distance:number,line:number[][],steps:unknown[]}>(e:Engine,routes:T[],target:number){
-  const eligible=routes.filter(r=>r.distance>=target)
-  if(!eligible.length)return {...routes.slice().sort((a,b)=>b.distance-a.distance)[0],reason:'No candidate meets the remaining distance.'}
+export async function balanced<T extends {distance:number,line:number[][],steps:unknown[]}>(e:Engine,routes:T[],target:number,avoidSegment?:string){
+  const eligible=routes.filter(r=>r.distance>=target&&(!avoidSegment||!coverage(r.line).cells.has(avoidSegment)))
+  if(!eligible.length)return {...routes.slice().sort((a,b)=>b.distance-a.distance)[0],reason:avoidSegment?'No alternate route found; showing the available route.':'No candidate meets the remaining distance.'}
   const choices=eligible.map(route=>({route,...coverage(route.line)}))
   const scores=new Map<string,number>(),now=e.now()
   const keys=[...new Set(choices.flatMap(c=>[...c.cells.keys()]))].slice(0,320)
