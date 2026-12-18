@@ -394,16 +394,12 @@ export function Explore() {
             ))}
           </select>
         </label>
-        {["All", ...restaurantTypes].map((x) => (
-          <button
-            aria-pressed={food === x}
-            className={food === x ? "active" : ""}
-            key={x}
-            onClick={() => setFood(x)}
-          >
-            {x}
-          </button>
-        ))}
+        <label className="categoryFilter">
+          Type
+          <select aria-label="Restaurant type" value={food} onChange={(e) => setFood(e.target.value)}>
+            {["All", ...restaurantTypes].map((x) => <option key={x} value={x}>{x}</option>)}
+          </select>
+        </label>
         <button aria-pressed={step} onClick={() => setStep(!step)}>
           <SlidersHorizontal />
           Step-free

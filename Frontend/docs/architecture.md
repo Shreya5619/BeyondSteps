@@ -13,6 +13,7 @@ flowchart LR
     Lambda --> Weather[Open-Meteo and CAMS]
     Schedule[EventBridge] --> Lambda
     Lambda --> CloudWatch
+    Lambda --> SNS[Amazon SNS notification topic]
 ```
 
 ## State and inventory
@@ -32,6 +33,8 @@ The journey stores the latest GPS fix plus up to 96 hashed grid identifiers and 
 After merchant confirmation, a single review and area updates commit together. Each area stores a weighted score sum and count with a 60-day half-life and three neutral prior votes. Whole-walk reports have quarter weight across multiple areas. Candidate ranking samples geometry every 20 m, balances length-weighted quality and the worst local score against extra distance and turns, and excludes short candidates whenever a qualifying route exists. No qualifying candidate yields an explicit shortfall. The demo workspace is isolated from live reports.
 
 ## External services
+
+EventBridge invokes the service Lambda on coupon-check, engagement and campaign schedules. The worker writes deterministic `notification#sent` keys before publishing JSON messages to the SNS topic, making retries idempotent. Subscribe mobile push, email, SMS or another supported SNS target to the exported topic. Campaign records use the `live#campaigns` partition with `title`, `message` and optional `venue` fields.
 
 MapLibre uses the Amazon Location `Standard` style and needs internet access. For local development, copy `.env.example` to `.env` and use the same region as the map key's allowed map resource; the example uses `us-east-1`. The key's allowed referrers must include `http://localhost:5173/*` or `http://127.0.0.1:5173/*`; the infrastructure template includes both local origins and the hosted origin. Browser GPS works on `localhost` and `127.0.0.1` after location permission is granted; plain-HTTP LAN hosts are not secure contexts. A demo route is simulated by default. To use Amazon Location pedestrian routes locally, configure `AWS_PROFILE` with `geo-routes:CalculateRoutes` permission in `AWS_REGION` and set `USE_AWS_ROUTES=true`. Route previews show a labelled straight-line estimate if the provider fails, with the failure logged by the local API. Current weather and US AQI come from Open-Meteo and CAMS for a selected neighbourhood. The live adapter caches responses for 15 minutes and includes timestamps and stale or unavailable states. The free Open-Meteo service is used for this noncommercial purpose. [Open-Meteo terms](https://open-meteo.com/en/terms)
 

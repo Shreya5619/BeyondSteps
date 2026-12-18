@@ -109,8 +109,7 @@
             "RequireSymbols": false
           }
         }
-      }
-    },
+      },
     "AdminGroup": {
       "Type": "AWS::Cognito::UserPoolGroup",
       "Properties": {
@@ -194,6 +193,7 @@
         }
       }
     },
+    "NotificationTopic": {"Type":"AWS::SNS::Topic","Properties":{"DisplayName":"BeyondSteps notifications"}},
     "Http": {
       "Type": "AWS::Serverless::HttpApi",
       "Properties": {
@@ -253,6 +253,7 @@
             "TABLE": {
               "Ref": "Data"
             },
+            "NOTIFICATION_TOPIC_ARN": {"Ref":"NotificationTopic"},
             "PHOTO_BUCKET": {
               "Ref": "RestaurantPhotos"
             },
@@ -277,6 +278,11 @@
                     "Arn"
                   ]
                 }
+              },
+              {
+                "Effect": "Allow",
+                "Action": "sns:Publish",
+                "Resource": {"Ref":"NotificationTopic"}
               },
               {
                 "Effect": "Allow",
@@ -347,6 +353,10 @@
             "Properties": {
               "Schedule": "rate(5 minutes)"
             }
+          },
+          "CouponNotifications": {"Type":"Schedule","Properties":{"Schedule":"rate(15 minutes)","Input":"{\"detail-type\":\"coupon-check\"}"}},
+          "EngagementNotifications": {"Type":"Schedule","Properties":{"Schedule":"rate(1 day)","Input":"{\"detail-type\":\"engagement\"}"}},
+          "CampaignNotifications": {"Type":"Schedule","Properties":{"Schedule":"rate(1 hour)","Input":"{\"detail-type\":\"campaign\"}"}}
           }
         }
       }

@@ -8,6 +8,7 @@ import {conditions,route} from './providers'
 import {venues,menuForVenue,type VenueRecord} from '../../packages/contracts/catalog'
 import {CloudStore,type Store} from './store'
 import {signedPhotoUrl,uploadRestaurantPhoto} from './photos'
+import {runNotifications} from './notifications'
 export type RequestInfo={path:string,method:string,headers:Record<string,string|undefined>,body?:string,actor?:string,admin?:boolean,query?:Record<string,string|undefined>}
 async function presentVenue(e:Engine,v:VenueRecord){if(e.space.startsWith("demo:")&&v.id.startsWith("restaurant-"))v={...v,imageUrl:(await e.db.get(e.key("photos"),v.id))?.data.url};const withMenu={...v,menuItems:menuForVenue(v)};return v.imageKey?{...withMenu,imageUrl:await signedPhotoUrl(v.imageKey)}:withMenu}
 export async function dispatch(db:Store,req:RequestInfo){const requestId=randomUUID()
@@ -78,8 +79,8 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  if(current.data.venue!==venue)fail(403,'WRONG_VENUE','This campaign belongs to another venue.')
  result=await publish(e,{...current.data,status:'paused',end:Math.max(current.data.start+1,Math.min(current.data.end,e.now()))})
  }
- else if(path==='/merchant/profile'&&method==='PUT')result=await updateRestaurant(e,{...input,venue})
- else if(path==='/merchant/profile'&&method==='DELETE')result=await deleteRestaurant(e,venue)
+ else if(path==='/merchant/profile'&&method==='POST')result=await updateRestaurant(e,{...input,venue})
+ else if(path==='/merchant/profile/delete'&&method==='POST')result=await deleteRestaurant(e,venue)
  else if(path==='/merchant/settings'){const pk=e.key('settings'),row=await db.get(pk,venue),profile=venues.find(v=>v.id===venue)??(await db.get('catalog#venues',venue))?.data;if(method==='GET')result=row?.data??{hours:profile?.hours??'08:00–20:00',access:profile?.stepFree?'Step-free entrance':'Entrance has a step'}
  else if(method==='POST'){const data=z.object({hours:z.string().trim().min(2).max(100),access:z.string().trim().min(2).max(160)}).parse(input);if(!await db.commit([write(pk,venue,row,data)]))fail(409,'BUSY','Settings changed. Reload and retry.');result=data}else fail(405,'METHOD','Unknown method.')}
  else if(method==='POST'&&pieces[2]==='redeem'&&['preview','confirm'].includes(action))result=await redeem(e,venue,z.string().parse(input.token),action==='confirm')
@@ -90,6 +91,6 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  }catch(err){const problem=err instanceof Problem?err:err instanceof z.ZodError?new Problem(422,'INVALID_INPUT',err.issues[0].message):new Problem(500,'INTERNAL','The service could not complete this request.')
  return {statusCode:problem.status,body:JSON.stringify({message:problem.message,code:problem.code,requestId})}}}
 export async function handler(event:any){const db=new CloudStore(process.env.TABLE!)
- if(event.source==='aws.events'){await Promise.all([sweep(db),...['Indiranagar','Koramangala'].map(area=>conditions(new Engine(db,'live','worker'),area))]);return}
+ if(event.source==='aws.events'){const kind=event['detail-type']??event.detail?.kind??'coupon-check';await Promise.all([sweep(db),runNotifications(db,kind),...['Indiranagar','Koramangala'].map(area=>conditions(new Engine(db,'live','worker'),area))]);return}
  const claims=event.requestContext.authorizer?.jwt?.claims??{},groups=claims['cognito:groups'];const res=await dispatch(db,{path:event.rawPath,method:event.requestContext.http.method,actor:claims.sub,admin:Array.isArray(groups)&&groups.includes('beyondsteps-admins'),headers:event.headers??{},body:event.body,query:event.queryStringParameters});return {...res,headers:{'content-type':'application/json','cache-control':'no-store'}}}
 export async function sweep(db:Store){for(const r of await db.list('due'))if(r.data.expires<=Date.now())await new Engine(db,r.data.space,'worker').expire(r.data.id)}

@@ -398,7 +398,7 @@ function VenueSettings({ venue }: { venue: string }) {
               let imageKey:string|undefined;
               const photo=(e.currentTarget.elements.namedItem("photo") as HTMLInputElement)?.files?.[0];
               if(photo){if(photo.size>5*1024*1024||!["image/jpeg","image/png","image/webp"].includes(photo.type))throw Error("Choose a JPG, PNG or WebP image under 5 MB.");const encoded=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]??"");reader.onerror=()=>reject(Error("Could not read the selected image."));reader.readAsDataURL(photo)});imageKey=(await api<{imageKey:string}>("/merchant/photo",{contentType:photo.type,data:encoded})).imageKey;}
-              await api("/merchant/profile", { venue, ...data, imageKey, lat:Number(data.lat), lon:Number(data.lon), stepFree:data.stepFree === "true", food:data.food }, undefined, "PUT");
+              await api("/merchant/profile", { venue, ...data, imageKey, lat:Number(data.lat), lon:Number(data.lon), stepFree:data.stepFree === "true", food:data.food });
               await api("/merchant/settings", { venue, hours:data.hours, access:data.access });
               setSaved(true);
             });
@@ -426,7 +426,7 @@ function VenueSettings({ venue }: { venue: string }) {
           {saved && <p role="status">Settings saved.</p>}
         </form>
       )}
-      {profile.value && <button className="danger" type="button" onClick={()=>{if(confirm("Delete this restaurant and its offers?"))a.run(async()=>{await api("/merchant/profile?venue="+encodeURIComponent(venue),undefined,undefined,"DELETE");location.href="/merchant/dashboard"})}}>Delete restaurant</button>}
+      {profile.value && <button className="danger" type="button" onClick={()=>{if(confirm("Delete this restaurant and its offers?"))a.run(async()=>{await api("/merchant/profile/delete",{venue});location.href="/merchant/dashboard"})}}>Delete restaurant</button>}
       <Notice message={d.error || a.error} />
     </section>
   );
