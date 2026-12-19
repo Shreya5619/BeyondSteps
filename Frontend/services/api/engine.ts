@@ -6,7 +6,8 @@ export class Problem extends Error {constructor(public status:number,public code
 export function fail(status:number,code:string,message:string):never {throw new Problem(status,code,message)}
 export type OrderItem={id:string,name:string,price:number,quantity:number}
 export type VerificationStatus='Verified'|'Needs additional verification'|'Not verified'
-export type Journey={id:string,user:string,offer:string,venue:string,title:string,deal:string,terms:string,targetKm:number,mode:'walk'|'counter',state:'reserved'|'active'|'available'|'used'|'cancelled'|'expired',created:number,startedAt?:number,completedAt?:number,redeemedAt?:number,expires:number,end:number,distance:number,distanceLeft?:number,routeVerified?:boolean,simulated?:boolean,plannedRoute?:number[][],plannedDistance?:number,walkSession?:{startedAt:number,endedAt?:number,receivedFixes:number,acceptedFixes:number,discardedFixes:number,implausibleFixes:number,highSpeedFixes:number,accurateFixes:number,accuracyTotal:number,maxGapSeconds:number,routeChecks:number,routeAdherentFixes:number,averageSpeedKmh?:number,track?:{lat:number,lon:number,time:number,accuracy:number,speedKmh:number|null,adherent:boolean|null}[]},verification?:{status:VerificationStatus,score:number,assessedAt:number,destinationDistanceM:number|null,signals:{routeAdherence:number|null,distanceConsistency:number|null,destinationProximity:number,sessionIntegrity:number},sampleCount:number,simulated:boolean},areas?:Record<string,number>,areaPoints?:Record<string,{lat:number,lon:number,distance:number}>,reviewed?:boolean,speedFlag?:boolean,draft?:OrderItem[],order?:{items:OrderItem[],status:"Placed"|"Preparing"|"Ready"|"Collected"},share?:boolean,inventoryDay?:string,last?:Fix,hash?:string,tokenEnd?:number}
+export type Journey={id:string,user:string,offer:string,venue:string,title:string,deal:string,terms:string,targetKm:number,mode:'walk'|'counter',state:'reserved'|'active'|'available'|'used'|'cancelled'|'expired',created:number,purchaseExpiresAt?:number,startedAt?:number,estimatedWalkingMinutes?:number,journeyExpiresAt?:number,arrivalAt?:number,redemptionExpiresAt?:number,completedAt?:number,redeemedAt?:number,expires:number,end:number,distance:number,distanceLeft?:number,routeVerified?:boolean,simulated?:boolean,plannedRoute?:number[][],plannedDistance?:number,walkSession?:{startedAt:number,endedAt?:number,receivedFixes:number,acceptedFixes:number,discardedFixes:number,implausibleFixes:number,highSpeedFixes:number,accurateFixes:number,accuracyTotal:number,maxGapSeconds:number,routeChecks:number,routeAdherentFixes:number,averageSpeedKmh?:number,track?:{lat:number,lon:number,time:number,accuracy:number,speedKmh:number|null,adherent:boolean|null}[]},verification?:{status:VerificationStatus,score:number,assessedAt:number,destinationDistanceM:number|null,signals:{routeAdherence:number|null,distanceConsistency:number|null,destinationProximity:number,sessionIntegrity:number},sampleCount:number,simulated:boolean},areas?:Record<string,number>,areaPoints?:Record<string,{lat:number,lon:number,distance:number}>,reviewed?:boolean,speedFlag?:boolean,draft?:OrderItem[],order?:{items:OrderItem[],status:"Placed"|"Preparing"|"Ready"|"Collected"},share?:boolean,inventoryDay?:string,last?:Fix,hash?:string,tokenEnd?:number}
+export const journeyValidityMinutes=(estimatedWalkingMinutes:number)=>Math.max(60,estimatedWalkingMinutes*2+30)
 export const fixSchema=z.object({lat:z.number().min(-90).max(90),lon:z.number().min(-180).max(180),accuracy:z.number().positive().max(10000),time:z.number().int().positive(),speed:z.number().nonnegative().optional()})
 const plannedSchema=z.object({plannedRoute:z.array(z.tuple([z.number().min(-180).max(180),z.number().min(-90).max(90)])).min(2).max(200).optional(),plannedDistance:z.number().positive().max(100000).optional()}).optional()
 export const hash=(s:string)=>createHash('sha256').update(s).digest('hex')
@@ -45,17 +46,18 @@ export class Engine{
   return this.atomic<string>(async()=>{
    const prior=await this.db.get(requestKey,request)
    if(prior){if(prior.data.offer!==id||prior.data.mode!==mode)fail(409,'REQUEST_CONFLICT','Use a new request for this offer.');return [prior.data.id,[]]}
-   if(mode!=='walk') fail(422,'WALK_REQUIRED','Coupons are redeemed after a walking journey.');
+   if(mode!=='walk'&&mode!=='counter') fail(422,'WALK_REQUIRED','Coupons are redeemed after a walking journey.');
    const active=await this.db.list(this.key('journeys'))
-   if(active.some(r=>r.data.user===this.user&&['reserved','active'].includes(r.data.state))){fail(409,'JOURNEY_ACTIVE','Finish your current journey before starting another.');}
-   const lock=await this.db.get(lockKey,id)
+   if(mode==='walk'&&active.some(r=>r.data.user===this.user&&r.data.mode==='walk'&&r.data.state==='active'&&r.data.offer!==id)){fail(409,'JOURNEY_ACTIVE','Finish your current journey before starting another.');}
+   const lock=await this.db.get(lockKey,id),existingCoupon=mode==='walk'?active.find(r=>r.data.offer===id&&r.data.user===this.user&&r.data.state==='reserved'&&(r.data.purchaseExpiresAt??r.data.expires)>this.now()):undefined
+   if(existingCoupon){const priorRequest=await this.db.get(requestKey,request);const requestWrite=write(requestKey,request,priorRequest,{id:existingCoupon.sk,offer:id,mode,ttl:Math.ceil((this.now()+86400000)/1000)});return [existingCoupon.sk,[requestWrite]]}
    if(lock){await this.expire(lock.data.id);if(await this.db.get(lockKey,id))fail(409,'RESERVED','This offer is already in your wallet.')}
    const {row,data}=await this.offer(id),now=this.now()
    if(data.status!=='active'||data.start>now||data.end<=now||data.remaining<=0)fail(409,'OFFER_UNAVAILABLE','This offer is unavailable.')
-   const jid=randomUUID(),expires=Math.min(now+7200000,data.end),venue=await this.venue(data.venue)
+   const jid=randomUUID(),purchaseExpiresAt=mode==='walk'?now+(data.validityDays??7)*86400000:Math.min(now+7200000,data.end),expires=purchaseExpiresAt,venue=await this.venue(data.venue)
    if(!venue)fail(404,'VENUE_NOT_FOUND','This coupon belongs to an unavailable restaurant.')
-   const draft=options.preorderItems?.length?orderItems(venue,options.preorderItems):undefined
-   const journey:Journey={draft,id:jid,user:this.user,offer:id,venue:data.venue,title:data.title,deal:data.deal,terms:data.terms,targetKm:data.targetKm,mode:'walk',inventoryDay:this.day(),share:options.share===true,state:'reserved',created:now,expires,end:data.end,distance:0}
+   const items=options.preorderItems?.length?orderItems(venue,options.preorderItems):undefined
+   const journey:Journey={id:jid,user:this.user,offer:id,venue:data.venue,title:data.title,deal:data.deal,terms:data.terms,targetKm:data.targetKm,mode,inventoryDay:this.day(),share:options.share===true,state:mode==='counter'?'available':'reserved',...(mode==='counter'?{completedAt:now,arrivalAt:now,redemptionExpiresAt:now+3600000}:{}),...(items?{order:{items,status:mode==='counter'?'Ready':'Placed'}}:{}),created:now,purchaseExpiresAt,expires:mode==='counter'?now+3600000:expires,end:data.end,distance:0}
    return [jid,[write(this.key('offers'),id,row,{...data,inventoryDay:this.day(),remaining:data.remaining-1}),write(this.key('journeys'),jid,undefined,journey),write(this.key('wallet#'+this.user),jid,undefined,{id:jid}),write(this.key('visits#'+data.venue),jid,undefined,{id:jid}),write(lockKey,id,undefined,{id:jid}),write(requestKey,request,undefined,{id:jid,offer:id,mode,ttl:Math.ceil((now+86400000)/1000)}),write('due',this.space+'|'+jid,undefined,{space:this.space,id:jid,expires})]]
   })
  }
@@ -82,29 +84,34 @@ export class Engine{
   const row=state==='cancelled'?await this.owned(id):await this.raw(id),j=row.data
   if(['expired','cancelled','used'].includes(j.state)||(state==='expired'&&j.expires>this.now()))return [false,[]]
   const {row:offerRow,data}=await this.offer(j.offer),lk=this.key('locks#'+j.user),lock=await this.db.get(lk,j.offer),due=await this.db.get('due',this.space+'|'+id)
-  const changes=[write(this.key('journeys'),id,row,{...j,state,areas:undefined,last:undefined,hash:undefined}),write(this.key('offers'),j.offer,offerRow,{...data,remaining:j.inventoryDay&&j.inventoryDay!==this.day()?data.remaining:Math.min(data.capacity,data.remaining+1)})]
+  const originalValidity=j.purchaseExpiresAt??j.expires
+  const retryable=state==='cancelled'||(state==='expired'&&j.state==='active'&&j.startedAt!==undefined)
+  const nextState=retryable&&originalValidity>this.now()?'reserved':state
+  const changes=[write(this.key('journeys'),id,row,{...j,state:nextState,expires:originalValidity,startedAt:undefined,journeyExpiresAt:undefined,estimatedWalkingMinutes:undefined,plannedRoute:undefined,plannedDistance:undefined,walkSession:undefined,areas:undefined,last:undefined,hash:undefined,tokenEnd:undefined}),...(retryable&&originalValidity>this.now()?[]:[write(this.key('offers'),j.offer,offerRow,{...data,remaining:j.inventoryDay&&j.inventoryDay!==this.day()?data.remaining:Math.min(data.capacity,data.remaining+1)})])]
   if(lock?.data.id===id)changes.push(write(lk,j.offer,lock))
-  if(due)changes.push(write('due',due.sk,due))
+  if(due&&nextState==='reserved'&&originalValidity>this.now())changes.push(write('due',due.sk,due,{space:this.space,id,expires:originalValidity}))
+  else if(due)changes.push(write('due',due.sk,due))
   return [true,changes]
  })}
  expire(id:string){return this.release(id,'expired')}
  async change(id:string,action:string,input:unknown){await this.owned(id);await this.expire(id)
   return this.atomic<Journey>(async()=>{const r=await this.owned(id),j={...r.data},now=this.now()
    if(action==='sharing'){j.share=z.boolean().parse(input)}
+   else if(action==='retry'){if(j.state!=='reserved'||(j.purchaseExpiresAt??j.expires)<=now)fail(409,'COUPON_EXPIRED','This coupon is no longer valid.');j.startedAt=undefined;j.journeyExpiresAt=undefined;j.estimatedWalkingMinutes=undefined;j.state='reserved';j.expires=j.purchaseExpiresAt??j.expires}
    else if(action==='erase'){delete j.last;delete j.areas;j.distance=0}
    else{
     if(j.expires<=now||!['reserved','active'].includes(j.state))fail(409,'JOURNEY_CLOSED','This journey is no longer active.')
     if(action==='samples'&&j.simulated)fail(409,'SIMULATED','GPS tracking is paused for this simulated walk.')
-    if(action==='start'){
-     const plan=plannedSchema.parse(input??{})
+   if(action==='start'){
+     const plan=z.object({plannedRoute:plannedSchema.unwrap().shape.plannedRoute,plannedDistance:plannedSchema.unwrap().shape.plannedDistance,estimatedWalkingMinutes:z.number().min(1).max(600).optional()}).parse(input??{})
      j.state='active'
-     j.startedAt??=now
+     if(!j.startedAt){j.startedAt=now;j.estimatedWalkingMinutes=plan.estimatedWalkingMinutes??Math.max(1,Math.ceil((plan.plannedDistance??j.targetKm*1000)/80));j.journeyExpiresAt=now+journeyValidityMinutes(j.estimatedWalkingMinutes)*60000;j.expires=j.journeyExpiresAt}
      j.plannedRoute=plan?.plannedRoute
      j.plannedDistance=plan?.plannedDistance
      j.walkSession??={startedAt:now,receivedFixes:0,acceptedFixes:0,discardedFixes:0,implausibleFixes:0,highSpeedFixes:0,accurateFixes:0,accuracyTotal:0,maxGapSeconds:0,routeChecks:0,routeAdherentFixes:0}
      if(j.draft?.length){j.order={items:j.draft,status:'Placed'};delete j.draft}
     }
-    else if(action==='simulate'&&j.mode==='walk'){const plan=plannedSchema.parse(input??{}),v=await this.venue(j.venue);if(!v)fail(404,'VENUE_NOT_FOUND','This journey belongs to an unavailable restaurant.');j.state='active';j.startedAt??=now;j.plannedRoute=plan?.plannedRoute;j.plannedDistance=plan?.plannedDistance;j.walkSession??={startedAt:now,receivedFixes:0,acceptedFixes:0,discardedFixes:0,implausibleFixes:0,highSpeedFixes:0,accurateFixes:0,accuracyTotal:0,maxGapSeconds:0,routeChecks:0,routeAdherentFixes:0};j.distance=Math.max(j.distance,j.targetKm*1000);j.distanceLeft=0;j.routeVerified=true;j.simulated=true;j.last={lat:v.lat,lon:v.lon,time:now,accuracy:8}}
+    else if(action==='simulate'&&j.mode==='walk'){const plan=plannedSchema.parse(input??{}),v=await this.venue(j.venue);if(!v)fail(404,'VENUE_NOT_FOUND','This journey belongs to an unavailable restaurant.');j.state='active';if(!j.startedAt){j.startedAt=now;j.estimatedWalkingMinutes=Math.max(1,Math.ceil((plan?.plannedDistance??j.targetKm*1000)/80));j.journeyExpiresAt=now+journeyValidityMinutes(j.estimatedWalkingMinutes)*60000;j.expires=j.journeyExpiresAt}j.plannedRoute=plan?.plannedRoute;j.plannedDistance=plan?.plannedDistance;j.walkSession??={startedAt:now,receivedFixes:0,acceptedFixes:0,discardedFixes:0,implausibleFixes:0,highSpeedFixes:0,accurateFixes:0,accuracyTotal:0,maxGapSeconds:0,routeChecks:0,routeAdherentFixes:0};j.distance=Math.max(j.distance,j.targetKm*1000);j.distanceLeft=0;j.routeVerified=true;j.simulated=true;j.last={lat:v.lat,lon:v.lon,time:now,accuracy:8}}
     else if(action==='samples'){
      if(j.state!=='active'||j.mode!=='walk')fail(409,'START_REQUIRED','Start location recording first.')
      const session=j.walkSession??={startedAt:j.startedAt??now,receivedFixes:0,acceptedFixes:0,discardedFixes:0,implausibleFixes:0,highSpeedFixes:0,accurateFixes:0,accuracyTotal:0,maxGapSeconds:0,routeChecks:0,routeAdherentFixes:0}
@@ -129,7 +136,7 @@ export class Engine{
     }else if(action==='complete'){
      const dest=await this.venue(j.venue)
      if(!dest)fail(404,'VENUE_NOT_FOUND','This journey belongs to an unavailable restaurant.')
-     if(j.distance<j.targetKm*1000)fail(422,'DISTANCE_REQUIRED','Keep walking to reach the selected coupon distance.')
+    if(j.mode==='walk'&&j.distance<j.targetKm*1000)fail(422,'DISTANCE_REQUIRED','Keep walking to reach the selected coupon distance.')
      const session=j.walkSession??{startedAt:j.startedAt??j.created,receivedFixes:0,acceptedFixes:0,discardedFixes:0,implausibleFixes:0,highSpeedFixes:0,accurateFixes:0,accuracyTotal:0,maxGapSeconds:0,routeChecks:0,routeAdherentFixes:0}
      const destinationDistanceM=j.last?Math.round(metres(j.last,dest)):null
      // Weight adherence by travelled GPS distance rather than sample count.
@@ -165,17 +172,18 @@ export class Engine{
       {label:'GPS signal quality',points:Math.round(accuracyQuality*10),max:10},
       {label:'Session integrity',points:Math.round(sessionIntegrity*20),max:20}
      ],sampleCount:session.acceptedFixes,simulated:!!j.simulated}
-     j.state='available';j.completedAt=now;j.distanceLeft=0;delete j.last
+     j.state='available';j.completedAt=now;j.arrivalAt=now;j.redemptionExpiresAt=now+3600000;j.expires=j.redemptionExpiresAt;j.distanceLeft=0;delete j.last
     }else fail(404,'NOT_FOUND','Unknown action.')
    }
    const changes=[write(this.key('journeys'),id,r,j)]
+   if(action==='start'&&j.journeyExpiresAt){const due=await this.db.get('due',this.space+'|'+id);if(due)changes.push(write('due',due.sk,due,{space:this.space,id,expires:j.journeyExpiresAt}))}
    return [j,changes]
   })
  }
  async wallet(){const refs=await this.db.list(this.key('wallet#'+this.user));return Promise.all(refs.reverse().map(async r=>{await this.expire(r.sk);return (await this.owned(r.sk)).data}))}
  async token(id:string){await this.owned(id);await this.expire(id);return this.atomic(async()=>{
   const r=await this.owned(id),j=r.data;if(j.state!=='available'||j.expires<=this.now())fail(409,'REWARD_CLOSED','This coupon is no longer available.')
-  const token=randomBytes(12).toString('hex').toUpperCase(),h=hash(token),expires=Math.min(this.now()+120000,j.expires)
+  const token=randomBytes(12).toString('hex').toUpperCase(),h=hash(token),expires=Math.min(this.now()+120000,j.redemptionExpiresAt??j.expires)
   const changes=[write(this.key('journeys'),id,r,{...j,hash:h,tokenEnd:expires}),write(this.key('tokens'),h,undefined,{id,ttl:Math.ceil(expires/1000)})]
   if(this.space.startsWith('demo:'))changes.push(write('demo-global#tokens',h,undefined,{id,space:this.space,ttl:Math.ceil(expires/1000)}))
   return [{token,expires},changes]

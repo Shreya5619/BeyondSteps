@@ -30,6 +30,10 @@ BeyondSteps is a walking-reward platform that turns everyday restaurant visits i
 7. Confirm arrival and unlock the reward.
 8. Redeem at the counter and discover the next place.
 
+## Coupon validity
+
+Coupons have restaurant-configured purchase validity, a route-based walking window, and a separate redemption window after arrival. See the [Coupon validity and lifecycle guide](docs/coupon-lifecycle.md) for formulas, state transitions, retry rules and notifications.
+
 ## Restaurant experience
 
 Restaurants can:
@@ -119,10 +123,8 @@ The deployment script packages the application and deploys `infra/template.yaml`
 
 ## Documentation
 
-- [Browser push notifications](docs/browser-push.md)
 - [Road Intelligence](docs/road-intelligence.md)
 - [AWS architecture](docs/architecture.md)
-- [Landing-page artwork](docs/landing-art.md)
 
 ## Product principles
 

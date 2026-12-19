@@ -9,7 +9,7 @@ import {venues,menuForVenue,type VenueRecord} from '../../packages/contracts/cat
 import {CloudStore,type Store} from './store'
 import {signedPhotoUrl,uploadRestaurantPhoto} from './photos'
 import {runNotifications} from './notifications'
-import {managePush,notifyJourney,pushConfig} from './push'
+import {managePush,notifyJourney,orderStatusMessage,deliverPush,pushConfig} from './push'
 export type RequestInfo={path:string,method:string,headers:Record<string,string|undefined>,body?:string,actor?:string,admin?:boolean,query?:Record<string,string|undefined>}
 async function presentVenue(e:Engine,v:VenueRecord){if(e.space.startsWith("demo:")&&v.id.startsWith("restaurant-"))v={...v,imageUrl:(await e.db.get(e.key("photos"),v.id))?.data.url};const withMenu={...v,menuItems:menuForVenue(v)};return v.imageKey?{...withMenu,imageUrl:await signedPhotoUrl(v.imageKey)}:withMenu}
 export async function dispatch(db:Store,req:RequestInfo){const requestId=randomUUID()
@@ -49,10 +49,11 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  else if(path==='/offers'&&method==='GET')result=(await e.offers()).filter(o=>o.status==='active'&&o.end>e.now()&&o.start<=e.now()&&o.remaining>0)
  else if(path==='/conditions'&&method==='GET')result=await conditions(e,q.area??'Indiranagar')
  else if(path==='/routes/preview'&&method==='POST')result=await route(e,venueId.parse(input.venue),fixSchema.pick({lat:true,lon:true}).parse(input.from),z.number().min(0).max(4).optional().parse(input.targetKm),z.string().max(128).optional().parse(input.avoidSegment),z.boolean().optional().parse(input.preferShortest)??false)
- else if(path==='/journeys'&&method==='POST')result={id:await e.reserve(z.string().max(80).parse(input.offer),'walk',z.string().uuid().parse(req.headers['idempotency-key']),z.object({preorder:z.boolean().optional(),share:z.boolean().optional(),preorderItems:z.array(z.object({id:z.string().max(100),quantity:z.number().int().min(1).max(20)})).max(20).optional()}).parse(input))}
+ else if(path==='/journeys'&&method==='POST')result={id:await e.reserve(z.string().max(80).parse(input.offer),z.enum(['walk','counter']).parse(input.mode??'walk'),z.string().uuid().parse(req.headers['idempotency-key']),z.object({preorder:z.boolean().optional(),share:z.boolean().optional(),preorderItems:z.array(z.object({id:z.string().max(100),quantity:z.number().int().min(1).max(20)})).max(20).optional()}).parse(input))}
  else if(pieces[1]==='journeys'&&id){await e.owned(id);await e.expire(id)
  if(method==='GET'&&!action)result=customerView((await e.owned(id)).data)
  else if(method==='POST'&&action==='cancel'){await e.release(id,'cancelled');result={ok:true}}
+ else if(method==='POST'&&action==='retry')result=customerView(await e.change(id,'retry',input))
  else if(method==='POST'&&action==='delete')result=await e.deleteCoupon(id)
  else if(method==='POST'&&action==='feedback')result=await feedback(e,id,input,true)
  else if(method==='POST'&&action==='token')result=await e.token(id)
@@ -75,7 +76,7 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  else if(pieces[1]==='merchant'){const venue=venueId.parse(input.venue??q.venue);await member(e,venue)
  if(path==='/merchant/dashboard'&&method==='GET')result=await dashboard(e,venue)
  else if(path==='/merchant/orders'&&method==='GET'){const refs=await db.list(e.key('visits#'+venue));const list=await Promise.all(refs.map(async r=>{await e.expire(r.sk);return (await e.raw(r.sk)).data}));result=await Promise.all(list.filter(j=>(j.order&&q.shared!=='true')||(j.share&&j.state==='active')).sort((a,b)=>b.created-a.created).map(async j=>{const location=j.state==='active'&&j.share&&j.last?{lat:j.last.lat,lon:j.last.lon,time:j.last.time}:null;const progress=location?await route(e,venue,{lat:location.lat,lon:location.lon}):null;const eta=progress?(progress as any).durationSeconds??progress.distance/1.33:null;return {id:j.id,order:j.order,state:j.state,location,locationShared:j.state==='active'&&!!j.share,route:progress,etaMinutes:eta?Math.max(1,Math.ceil(eta/60)):null}}))}
- else if(path==='/merchant/orders'&&method==='POST'){const status=z.enum(['Preparing','Ready','Collected']).parse(input.status);result=await e.atomic(async()=>{const r=await e.raw(z.string().uuid().parse(input.id)),j=r.data;if(j.venue!==venue||!j.order)fail(404,'ORDER','Order unavailable.');if(['cancelled','expired'].includes(j.state)||j.expires<=e.now()&&j.state!=='used')fail(409,'CLOSED','Order closed.');if(j.order.status===status)return [true,[]];if(({Preparing:'Placed',Ready:'Preparing',Collected:'Ready'})[status]!==j.order.status)fail(409,'STATUS','Refresh the order before updating.');return [true,[write(r.pk,r.sk,r,{...j,order:{...j.order,status}})]]})}
+ else if(path==='/merchant/orders'&&method==='POST'){const status=z.enum(['Preparing','Ready','Collected']).parse(input.status),orderId=z.string().uuid().parse(input.id);result=await e.atomic(async()=>{const r=await e.raw(orderId),j=r.data;if(j.venue!==venue||!j.order)fail(404,'ORDER','Order unavailable.');if(['cancelled','expired'].includes(j.state)||j.expires<=e.now()&&j.state!=='used')fail(409,'CLOSED','Order closed.');if(j.order.status===status)return [true,[]];if(({Preparing:'Placed',Ready:'Preparing',Collected:'Ready'})[status]!==j.order.status)fail(409,'STATUS','Refresh the order before updating.');return [true,[write(r.pk,r.sk,r,{...j,order:{...j.order,status}})]]});if(!demo){const row=await e.raw(orderId),j=row.data;try{await deliverPush(db,j.user,orderStatusMessage(j,status,e.now()),`order:${orderId}:${status}`,e.now())}catch{console.warn('Order status notification pending; scheduled retry is not configured for order updates.')}}}
  else if(path==='/merchant/offers'&&method==='POST')result=await publish(e,input)
  else if(path==='/merchant/offers/archive'&&method==='POST'){
  const id=z.string().max(80).parse(input.id);const current=await e.offer(id)

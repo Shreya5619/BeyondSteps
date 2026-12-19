@@ -79,6 +79,10 @@ export function journeyMessage(j:Pick<Journey,'id'|'state'|'distance'|'targetKm'
  return {title,body:active?`${bar} ${percent}%\n${(j.distance/1000).toFixed(2)} / ${j.targetKm} km · ${j.title}\nLast GPS sync; tracking may pause when the app is closed.`:j.title,
   tag:'journey-'+j.id,url:(j.state==='available'?'/reward/':'/journey/')+j.id,timestamp:now,silent:active&&j.distance>0}
 }
+export function orderStatusMessage(j:Pick<Journey,'id'|'title'|'venue'>,status:'Preparing'|'Ready'|'Collected',now=Date.now()):PushMessage{
+ const details={Preparing:{title:'Your order is being prepared',body:`The restaurant has started preparing your preorder for ${j.title}.`},Ready:{title:'Your preorder is ready',body:`Your order for ${j.title} is ready for pickup.`},Collected:{title:'Order collected',body:`Enjoy your order from ${j.title}.`}}[status]
+ return {...details,tag:`order-${j.id}`,url:`/journey/${j.id}`,timestamp:now}
+}
 export async function notifyJourney(e:Engine,id:string){
  if(e.space!=='live'||!pushConfig().enabled)return
  const j=(await e.owned(id)).data

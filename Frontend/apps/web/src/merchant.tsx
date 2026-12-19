@@ -230,6 +230,7 @@ function Campaigns({
     terms: "",
     capacity: 20,
     targetKm: 1,
+    validityDays: 7,
     start: date(Date.now()),
     end: date(Date.now() + 30 * 86400000),
     status: "active",
@@ -252,7 +253,7 @@ function Campaigns({
           </span>
           <button
             onClick={() => {
-              set({ ...o, start: date(o.start), end: date(o.end-1) });
+              set({ ...o, validityDays:o.validityDays??7, start: date(o.start), end: date(o.end-1) });
               editor.current?.scrollIntoView({block:"center"});
               setPreview(false);
             }}
@@ -315,6 +316,12 @@ function Campaigns({
             </label>
           ),
         )}
+        <label>Coupon validity from purchase
+          <select value={f.validityDays??7} onChange={e=>{set({...f,validityDays:Number(e.target.value)});setPreview(false)}}>
+            {[1,3,7,14,30].map(days=><option key={days} value={days}>{days} days</option>)}
+          </select>
+          <small>Offer dates control when customers can reserve it. Coupon validity starts separately when each customer reserves.</small>
+        </label>
         <label>
           Status
           <select
@@ -353,7 +360,7 @@ function Campaigns({
             {f.title} · {f.deal}
           </h3>
           <p>
-            {f.terms} · {f.targetKm} km · {f.capacity} coupons per day · {f.status}
+            {f.terms} · {f.targetKm} km · {f.capacity} coupons per day · Valid for {f.validityDays??7} days from purchase · {f.status}
           </p>
           <button
             className="warm"

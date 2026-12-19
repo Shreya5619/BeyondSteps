@@ -65,7 +65,7 @@ export function Wallet() {
               <span>{j.title}</span>
               <p><Footprints/> {j.targetKm} km walk</p>
               {j.state==="active" && <progress aria-label="Walking progress" value={Math.min(j.distance,j.targetKm*1000)} max={j.targetKm*1000}/>}
-              <small>{past?"Added "+couponTime(j.created):"Expires "+couponTime(j.expires)}</small>
+              <small>{past?"Purchased "+couponTime(j.created):<>Purchased {couponTime(j.created)} · Valid until {couponTime(j.purchaseExpiresAt??j.expires)}</>}</small>
             </div>
             <ArrowRight/>
           </Link><button className="deleteCoupon" type="button" disabled={action.busy} aria-label={`Delete coupon for ${j.title}`} onClick={()=>{
@@ -182,9 +182,9 @@ export function Journey() {
       active = false;
     };
   }, [v?.id, j?.targetKm, j?.mode, origin, retry, avoidSegment,preferShortest]);
-  async function start() {
+  async function start(eta?:{estimatedWalkingMinutes?:number}) {
     if (!navigator.geolocation) throw Error("GPS is unavailable on this device.");
-    d.set(await api(path + "/start", plannedRoutePayload(route)));
+    d.set(await api(path + "/start", {...plannedRoutePayload(route),...eta}));
   }
   useEffect(() => {
     if (j?.state !== "active" || j.simulated) return;
@@ -361,8 +361,8 @@ export function Journey() {
                     setRoute(undefined);
                     setOrigin(point);
                   })}>Preview from my location</button>
-                  <button type="button" disabled={a.busy} onClick={()=>a.run(async()=>{d.set(await api(path+"/simulate",plannedRoutePayload(route)));setMessage("Walk simulated. Confirm arrival when ready.")})}>Simulate arrival</button>
-                  <button className="warm" disabled={a.busy} onClick={()=>a.run(start)}>Start journey</button>
+                    <button type="button" disabled={a.busy} onClick={()=>a.run(async()=>{d.set(await api(path+"/simulate",plannedRoutePayload(route)));setMessage("Walk simulated. Confirm arrival when ready.")})}>Simulate arrival</button>
+                  <button className="warm" disabled={a.busy} onClick={()=>a.run(()=>start({estimatedWalkingMinutes:route?.durationSeconds?Math.ceil(route.durationSeconds/60):undefined}))}>Start journey</button>
                 </div>
               </>}
               {journeyTab === "preorder" && j.draft && <section className="slab">
@@ -399,7 +399,7 @@ export function Journey() {
                   Share location with restaurant
                 </label>
               )}
-              <p>Complete your journey by {new Date(j.expires).toLocaleTimeString()}. Once started, the journey cannot be paused.</p>
+              <p>{j.state==='active'?`Estimated walk: ${j.estimatedWalkingMinutes??'—'} min · Journey window ends ${couponTime(j.journeyExpiresAt??j.expires)}.`:`Purchased ${couponTime(j.created)} · Valid until ${couponTime(j.purchaseExpiresAt??j.expires)}.`} After verified arrival, you have 60 minutes to redeem. Journey progress is saved if your connection pauses.</p>
               {j.mode === "walk" && (
                 <>
                   <p>
@@ -434,7 +434,7 @@ export function Journey() {
                 </button>
               </div>
             </>
-          ) : (
+          ) : j.state==="reserved" && (j.purchaseExpiresAt??j.expires)>tick ? <section className="slab"><p>This coupon is still valid until {couponTime(j.purchaseExpiresAt??j.expires)}. You can try the walk again.</p><button className="warm" disabled={a.busy} onClick={()=>a.run(async()=>{d.set(await api(path+"/retry",{}))})}>Start this walk again</button></section> : (
             <Link
               className="btn"
               to={j.state === "available" ? "/reward/" + id : "/wallet"}
@@ -571,7 +571,7 @@ export function Reward() {
           <details className="couponTerms"><summary>Coupon terms</summary>
             <p>{j.terms.replace(" Counter pickup remains available as an accessible alternative.","")}</p>
           </details>
-          {j.state==="available" && j.expires>now && <p>Show your code at the counter by {couponTime(j.expires)}.</p>}
+          {j.state==="available" && j.expires>now && <p>Coupon unlocked · redeem by {couponTime(j.redemptionExpiresAt??j.expires)} (60 minutes after verified arrival).</p>}
           {j.state === "available" && j.expires > now ? (
             <>
               {code && code.expires > now ? (

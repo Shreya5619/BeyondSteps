@@ -10,6 +10,11 @@ export async function runNotifications(db:Store,kind:string,now=Date.now()){
   try{sent+=await deliverPush(db,user,{title,body,url,tag:type,timestamp:now},type+':'+date,now)}catch{failed=true}
  }
  if(kind==='coupon-check')for(const j of journeys){
+  if(j.state==='reserved'&&(j.purchaseExpiresAt??j.expires)>now&&(j.purchaseExpiresAt??j.expires)-now<=DAY)await queue(j.user,'coupon-purchase-expiring:'+j.id,'Your coupon is expiring soon',`Your ${j.title} coupon is valid until ${new Date(j.purchaseExpiresAt??j.expires).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}.`,'/journey/'+j.id)
+  if(j.state==='active'&&j.journeyExpiresAt>now&&j.journeyExpiresAt-now<=15*60000)await queue(j.user,'journey-expiring:'+j.id,'Your walking window is nearing its end',`Your journey window for ${j.title} ends soon. Your coupon remains valid for another try if its purchase period has not ended.`,'/journey/'+j.id)
+  if(j.state==='available'&&j.redemptionExpiresAt>now&&j.redemptionExpiresAt-now<=15*60000)await queue(j.user,'redemption-expiring:'+j.id,'Your reward is ready',`Your unlocked ${j.title} reward can be redeemed until ${new Date(j.redemptionExpiresAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})}.`,'/reward/'+j.id)
+  if(j.state==='available'&&j.arrivalAt&&now-j.arrivalAt<5*60000)await queue(j.user,'coupon-unlocked:'+j.id,'You unlocked your reward',`${j.title} is ready to redeem for the next 60 minutes.`,'/reward/'+j.id)
+  if(j.state==='used'&&j.redeemedAt&&now-j.redeemedAt<5*60000)await queue(j.user,'coupon-redeemed:'+j.id,'Reward redeemed',`Your ${j.title} reward was redeemed. Thanks for supporting a local restaurant.`,'/wallet')
   if(!['reserved','active','available'].includes(j.state)||j.expires<=now)continue
   const left=j.distanceLeft??Math.max(0,j.targetKm*1000-j.distance)
   if(j.state==='active'&&left>0&&left<=j.targetKm*1000*.2)await queue(j.user,'coupon-near:'+j.id,'You are nearly there',`Only ${Math.ceil(left)} m left to unlock ${j.title}.`,'/journey/'+j.id)

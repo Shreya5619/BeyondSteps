@@ -562,12 +562,7 @@ export function Detail() {
           {offer && (
             <>
               <details className="couponTerms"><summary>Coupon terms</summary><p>{offer.terms.replace(" Counter pickup remains available as an accessible alternative.","")}</p></details>
-              <p className="validity">
-                Valid until{" "}
-                {new Date(
-                  Math.min(Date.now() + 7200000, offer.end),
-                ).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})} if bought now.
-              </p>
+              <p className="validity">Valid for {offer.validityDays??7} days from purchase. Start your walk within this period; a separate journey window is calculated when you begin.</p>
               {mode === "walk" && (
                 <label>
                   <input
