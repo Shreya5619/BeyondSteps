@@ -16,6 +16,8 @@ import { venues, menuForVenue, metres, type VenueRecord } from "../../../package
 import { api, auth, demo, useData, useAction } from "./client";
 import { Atlas, Notice, locate, PreorderPicker } from "./discover";
 import "./journey.css";
+import {NotificationSettings,disableNotifications} from './notifications';
+import {WalkProgress} from './walk-progress';
 const couponTime = (time:number) => new Date(time).toLocaleString("en-IN",{
   day:"numeric",month:"short",hour:"numeric",minute:"2-digit"
 });
@@ -102,7 +104,6 @@ export function Journey() {
     gpsQueue=useRef<any[]>([]),
     flushGps=useRef<()=>Promise<void>>(async()=>{}),
     lastBrowserFix=useRef<{lat:number;lon:number;time:number;accuracy:number}|null>(null),
-    [visible,setVisible] = useState(!document.hidden),
     [routeError,setRouteError] = useState(""),
     [retry,retryRoute] = useState(0),
     [tick, setTick] = useState(Date.now()),
@@ -121,11 +122,8 @@ export function Journey() {
     [routeChoiceMessage,setRouteChoiceMessage]=useState("");
   useEffect(() => {
     const timer = setInterval(() => setTick(Date.now()), 1000);
-    const hide = () => setVisible(!document.hidden);
-    document.addEventListener("visibilitychange", hide);
     return () => {
       clearInterval(timer);
-      document.removeEventListener("visibilitychange", hide);
     };
   }, [id]);
   const j = d.value,
@@ -188,7 +186,7 @@ export function Journey() {
     d.set(await api(path + "/start", plannedRoutePayload(route)));
   }
   useEffect(() => {
-    if (j?.state !== "active" || !visible || j.simulated) return;
+    if (j?.state !== "active" || j.simulated) return;
     if (!navigator.geolocation) {
       setMessage("GPS is unavailable on this device.");
       return;
@@ -234,7 +232,7 @@ export function Journey() {
       void flush().catch(()=>{});
       navigator.geolocation.clearWatch(watch);
     };
-  }, [path,j?.state,j?.simulated,visible]);
+  }, [path,j?.state,j?.simulated]);
   async function complete() {
     if(sending.current)throw Error("GPS is uploading. Confirm arrival again in a moment.");
     await flushGps.current();
@@ -249,6 +247,8 @@ export function Journey() {
       </span>
       <h1>{v?.name ?? "Walking journey"}</h1>
       <Notice message={d.error || a.error} />
+      {j&&['reserved','active'].includes(j.state)&&<WalkProgress key={j.id} distance={j.distance} targetKm={j.targetKm} state={j.state} simulated={j.simulated}/>}
+      {j&&['reserved','active'].includes(j.state)&&<NotificationSettings/>}
       {j && v && (
         <section className="slab">
           <span className="deal static">{j.state}</span>
@@ -620,6 +620,7 @@ export function Profile() {
   return (
     <>
       <h1>Profile &amp; <em>privacy</em></h1>
+      <NotificationSettings/>
       <section className="slab">
         <h2>{demo ? "Demo visitor" : "project account"}</h2>
         <p>
@@ -661,6 +662,7 @@ export function Profile() {
             <button
               onClick={() =>
                 a.run(async () => {
+                  await disableNotifications();
                   await auth!.removeUser();
                   sessionStorage.setItem("mode", "demo");
                   location.assign(

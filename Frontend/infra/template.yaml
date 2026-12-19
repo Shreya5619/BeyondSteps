@@ -2,6 +2,11 @@
   "AWSTemplateFormatVersion": "2010-09-09",
   "Transform": "AWS::Serverless-2016-10-31",
   "Description": "beyondsteps project: hosted field guide, customer authentication and transactional reward API.",
+  "Parameters": {
+    "VapidPublicKey": {"Type":"String","Default":""},
+    "VapidPrivateKey": {"Type":"String","Default":"","NoEcho":true},
+    "VapidSubject": {"Type":"String","Default":""}
+  },
   "Resources": {
     "RestaurantPhotos": {
       "Type": "AWS::S3::Bucket",
@@ -109,7 +114,8 @@
             "RequireSymbols": false
           }
         }
-      },
+      }
+    },
     "AdminGroup": {
       "Type": "AWS::Cognito::UserPoolGroup",
       "Properties": {
@@ -254,6 +260,9 @@
               "Ref": "Data"
             },
             "NOTIFICATION_TOPIC_ARN": {"Ref":"NotificationTopic"},
+            "VAPID_PUBLIC_KEY": {"Ref":"VapidPublicKey"},
+            "VAPID_PRIVATE_KEY": {"Ref":"VapidPrivateKey"},
+            "VAPID_SUBJECT": {"Ref":"VapidSubject"},
             "PHOTO_BUCKET": {
               "Ref": "RestaurantPhotos"
             },
@@ -354,13 +363,12 @@
               "Schedule": "rate(5 minutes)"
             }
           },
-          "CouponNotifications": {"Type":"Schedule","Properties":{"Schedule":"rate(15 minutes)","Input":"{\"detail-type\":\"coupon-check\"}"}},
-          "EngagementNotifications": {"Type":"Schedule","Properties":{"Schedule":"rate(1 day)","Input":"{\"detail-type\":\"engagement\"}"}},
-          "CampaignNotifications": {"Type":"Schedule","Properties":{"Schedule":"rate(1 hour)","Input":"{\"detail-type\":\"campaign\"}"}}
+          "CouponNotifications": {"Type":"Schedule","Properties":{"Schedule":"rate(15 minutes)","Input":"{\"source\":\"aws.events\",\"detail-type\":\"coupon-check\"}"}},
+          "EngagementNotifications": {"Type":"Schedule","Properties":{"Schedule":"rate(1 day)","Input":"{\"source\":\"aws.events\",\"detail-type\":\"engagement\"}"}},
+          "CampaignNotifications": {"Type":"Schedule","Properties":{"Schedule":"rate(1 hour)","Input":"{\"source\":\"aws.events\",\"detail-type\":\"campaign\"}"}}
           }
         }
-      }
-    },
+      },
     "Logs": {
       "Type": "AWS::Logs::LogGroup",
       "Properties": {

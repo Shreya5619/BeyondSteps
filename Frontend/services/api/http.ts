@@ -9,6 +9,7 @@ import {venues,menuForVenue,type VenueRecord} from '../../packages/contracts/cat
 import {CloudStore,type Store} from './store'
 import {signedPhotoUrl,uploadRestaurantPhoto} from './photos'
 import {runNotifications} from './notifications'
+import {managePush,notifyJourney,pushConfig} from './push'
 export type RequestInfo={path:string,method:string,headers:Record<string,string|undefined>,body?:string,actor?:string,admin?:boolean,query?:Record<string,string|undefined>}
 async function presentVenue(e:Engine,v:VenueRecord){if(e.space.startsWith("demo:")&&v.id.startsWith("restaurant-"))v={...v,imageUrl:(await e.db.get(e.key("photos"),v.id))?.data.url};const withMenu={...v,menuItems:menuForVenue(v)};return v.imageKey?{...withMenu,imageUrl:await signedPhotoUrl(v.imageKey)}:withMenu}
 export async function dispatch(db:Store,req:RequestInfo){const requestId=randomUUID()
@@ -22,7 +23,9 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  if((req.body?.length??0)>(path.endsWith('/feedback')?115000:path==='/merchant/photo'?7000000:demo&&path==='/merchant/signup'?196000:16000))fail(413,'TOO_LARGE','Request too large.')
  let input:any={};if(req.body){try{input=JSON.parse(req.body)}catch{fail(400,'BAD_JSON','Invalid JSON.')}if(!input||typeof input!=='object'||Array.isArray(input))fail(422,'BAD_INPUT','Expected a JSON object.')}
  const q=req.query??{},pieces=path.split('/'),id=pieces[2],action=pieces[3];let result:unknown
- if((path==='/roads'||path==='/merchant/roads')&&method==='GET')result=await intelligence(e)
+ if(path==='/notifications/config'&&method==='GET')result=demo?{enabled:false,publicKey:''}:pushConfig()
+ else if(pieces[1]==='notifications'&&method==='POST')result=await managePush(e,id,input)
+ else if((path==='/roads'||path==='/merchant/roads')&&method==='GET')result=await intelligence(e)
  else if(path==='/assistant/recommendations'&&method==='POST')result=await recommend(e,input)
  else if(path==='/roads/past-routes'&&method==='GET'){result=await pastRoutes(e)}
  else if((path==='/roads/photo'||path==='/merchant/roads/photo')&&method==='GET')result=(await db.get(e.key('roadPhotos#'+hash(e.space+":"+e.user)),z.string().uuid().parse(q.id)))?.data??{}
@@ -87,10 +90,13 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  else fail(404,'NOT_FOUND','Unknown merchant action.')}
  else if(pieces[1]==='venue'&&method==='GET'){const v=venues.find(v=>v.id===id)??(await db.get('catalog#venues',id))?.data;if(!v)fail(404,'NOT_FOUND','Unknown venue.');result=await presentVenue(e,{...v,...(await db.get(e.key('settings'),id))?.data})}
  else fail(404,'NOT_FOUND','Unknown endpoint.')
+ if(pieces[1]==='journeys'&&id&&method==='POST'&&['start','samples','complete','cancel','erase','delete','simulate'].includes(action)){
+  try{await notifyJourney(e,id)}catch{console.warn('Journey notification pending; scheduled retry will use the latest state.')}
+ }
  return {statusCode:200,body:JSON.stringify(result)}
  }catch(err){const problem=err instanceof Problem?err:err instanceof z.ZodError?new Problem(422,'INVALID_INPUT',err.issues[0].message):new Problem(500,'INTERNAL','The service could not complete this request.')
  return {statusCode:problem.status,body:JSON.stringify({message:problem.message,code:problem.code,requestId})}}}
 export async function handler(event:any){const db=new CloudStore(process.env.TABLE!)
- if(event.source==='aws.events'){const kind=event['detail-type']??event.detail?.kind??'coupon-check';await Promise.all([sweep(db),runNotifications(db,kind),...['Indiranagar','Koramangala'].map(area=>conditions(new Engine(db,'live','worker'),area))]);return}
+ if(event.source==='aws.events'){const kind=['coupon-check','engagement','campaign'].includes(event['detail-type'])?event['detail-type']:'expiry';await sweep(db);await Promise.all([runNotifications(db,kind),...['Indiranagar','Koramangala'].map(area=>conditions(new Engine(db,'live','worker'),area))]);return}
  const claims=event.requestContext.authorizer?.jwt?.claims??{},groups=claims['cognito:groups'];const res=await dispatch(db,{path:event.rawPath,method:event.requestContext.http.method,actor:claims.sub,admin:Array.isArray(groups)&&groups.includes('beyondsteps-admins'),headers:event.headers??{},body:event.body,query:event.queryStringParameters});return {...res,headers:{'content-type':'application/json','cache-control':'no-store'}}}
 export async function sweep(db:Store){for(const r of await db.list('due'))if(r.data.expires<=Date.now())await new Engine(db,r.data.space,'worker').expire(r.data.id)}

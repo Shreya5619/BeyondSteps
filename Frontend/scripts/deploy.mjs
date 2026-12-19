@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process'
-import {mkdirSync,readdirSync,readFileSync,writeFileSync} from 'node:fs'
+import {mkdirSync,readdirSync,readFileSync,writeFileSync,existsSync} from 'node:fs'
 import {relative,join} from 'node:path'
 import {zipSync} from 'fflate'
 import {aws,region,stack,outputs} from './aws.mjs'
@@ -13,7 +13,8 @@ async function deploy(){runNode('node_modules/typescript/bin/tsc',['--noEmit']);
  try{aws(['s3api','head-bucket','--bucket',bucket,'--expected-bucket-owner',identity.Account],{quiet:true})}catch{aws(['s3api','create-bucket','--bucket',bucket,...(region==='us-east-1'?[]:['--create-bucket-configuration','LocationConstraint='+region])])}
  aws(['s3api','put-public-access-block','--bucket',bucket,'--expected-bucket-owner',identity.Account,'--public-access-block-configuration','BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true'])
  mkdirSync('.artifacts',{recursive:true});aws(['cloudformation','package','--template-file','infra/template.yaml','--s3-bucket',bucket,'--s3-prefix','lambda','--output-template-file','.artifacts/packaged.yaml'])
- console.log('Provisioning beyondsteps in '+region+'…');aws(['cloudformation','deploy','--template-file','.artifacts/packaged.yaml','--stack-name',stack,'--capabilities','CAPABILITY_IAM','CAPABILITY_AUTO_EXPAND','--no-fail-on-empty-changeset'],{interactive:true})
+ const pushParameters=existsSync('.local/push-parameters.json')?['--parameter-overrides','file://.local/push-parameters.json']:[]
+ console.log('Provisioning beyondsteps in '+region+'…');aws(['cloudformation','deploy','--template-file','.artifacts/packaged.yaml','--stack-name',stack,'--capabilities','CAPABILITY_IAM','CAPABILITY_AUTO_EXPAND','--no-fail-on-empty-changeset',...pushParameters],{interactive:true})
  const o=outputs(),mapKey=aws(['location','describe-key','--key-name',o.MapKeyName]).Key
  if(!mapKey)throw Error('Amazon Location did not return the deployed browser map key.')
  const cfg={api:o.ApiUrl,issuer:o.Issuer,client:o.ClientId,domain:o.LoginDomain,mapKey,mapRegion:region}

@@ -13,7 +13,8 @@ flowchart LR
     Lambda --> Weather[Open-Meteo and CAMS]
     Schedule[EventBridge] --> Lambda
     Lambda --> CloudWatch
-    Lambda --> SNS[Amazon SNS notification topic]
+    Lambda --> Push[Browser push services]
+    Push --> Worker[Browser service worker]
 ```
 
 ## State and inventory
@@ -34,7 +35,7 @@ After merchant confirmation, a single review and area updates commit together. E
 
 ## External services
 
-EventBridge invokes the service Lambda on coupon-check, engagement and campaign schedules. The worker writes deterministic `notification#sent` keys before publishing JSON messages to the SNS topic, making retries idempotent. Subscribe mobile push, email, SMS or another supported SNS target to the exported topic. Campaign records use the `live#campaigns` partition with `title`, `message` and optional `venue` fields.
+EventBridge invokes the service Lambda on coupon-check, engagement and campaign schedules. Notifications are delivered directly to authenticated users' browser subscriptions using Web Push and VAPID. Delivery leases prevent concurrent sends and success is recorded after acceptance; failed sends remain retryable. Journey changes also send percentage updates using a stable replacement tag. The provisioned SNS topic is not used for browser delivery. See [browser push setup and platform limits](browser-push.md). Campaign records use the `live#campaigns` partition with `title` and `message` fields.
 
 MapLibre uses the Amazon Location `Standard` style and needs internet access. For local development, copy `.env.example` to `.env` and use the same region as the map key's allowed map resource; the example uses `us-east-1`. The key's allowed referrers must include `http://localhost:5173/*` or `http://127.0.0.1:5173/*`; the infrastructure template includes both local origins and the hosted origin. Browser GPS works on `localhost` and `127.0.0.1` after location permission is granted; plain-HTTP LAN hosts are not secure contexts. A demo route is simulated by default. To use Amazon Location pedestrian routes locally, configure `AWS_PROFILE` with `geo-routes:CalculateRoutes` permission in `AWS_REGION` and set `USE_AWS_ROUTES=true`. Route previews show a labelled straight-line estimate if the provider fails, with the failure logged by the local API. Current weather and US AQI come from Open-Meteo and CAMS for a selected neighbourhood. The live adapter caches responses for 15 minutes and includes timestamps and stale or unavailable states. The free Open-Meteo service is used for this noncommercial purpose. [Open-Meteo terms](https://open-meteo.com/en/terms)
 
