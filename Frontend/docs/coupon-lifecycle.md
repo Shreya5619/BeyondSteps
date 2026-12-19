@@ -33,7 +33,9 @@ The original purchase expiry remains on the coupon record. If it passes after a 
 
 ## Arrival and redemption
 
-After the walking goal is reached and the existing destination verification completes, the journey becomes available for redemption. The backend records the verified arrival time and starts a separate 60 minute redemption window:
+Reaching the server-verified walking quota unlocks the coupon immediately, even if the customer is still some distance from the restaurant. The coupon appears in the wallet and the customer is encouraged to continue on foot or use another mode of travel to reach the restaurant before the original purchase expiry. A celebration and optional browser push announce the unlock.
+
+The unlocked coupon cannot be redeemed yet. At the restaurant, the customer taps **Reached**; the backend checks a fresh GPS fix against the accuracy-aware restaurant geofence, records the walk score and offers route feedback. Only after that arrival confirmation can a redemption code be issued. The backend then starts a separate 60 minute redemption window:
 
 ```ts
 redemptionExpiresAt = verifiedArrivalAt + 60 * 60 * 1000
@@ -49,7 +51,8 @@ The database retains the existing journey state values to keep current routes an
 | --- | --- | --- |
 | Purchased | `reserved` | Coupon is in the wallet and ready to start before purchase expiry. |
 | Activated | `active` | Walking journey has started; its fixed ETA based window applies. |
-| Unlocked | `available` | Arrival checks completed; redemption window is open. |
+| Unlocked, not arrived | `available` | Walking quota is complete; coupon is visible but code issuance is locked until arrival. The original purchase deadline still applies. |
+| Arrived | `available` | Restaurant geofence passed and arrival recorded; redemption window is open. |
 | Redeemed | `used` | Restaurant confirmed redemption; coupon cannot be reused. |
 | Expired | `expired` | Relevant purchase, activation, or redemption deadline ended. |
 | Cancelled | `cancelled` or returned to `reserved` | Cancelling an eligible walk returns the coupon to its reserved state. |
@@ -66,7 +69,7 @@ The database retains the existing journey state values to keep current routes an
 
 ## Customer and restaurant experience
 
-Customers see offer validity before purchase, purchase/expiry timestamps in the wallet, the fixed journey deadline while walking, and the redemption deadline after unlocking. A still-valid reserved coupon can be started again after cancellation or activation timeout.
+Customers see offer validity before purchase, purchase/expiry timestamps in the wallet, the fixed journey deadline while walking, the coupon unlock and restaurant-arrival deadline, then the redemption deadline after reaching the restaurant. A still-valid reserved coupon can be started again after cancellation or activation timeout.
 
 Restaurants configure validity alongside campaign dates and see campaign lifecycle counts and redemption analytics. Their changes affect future purchases only; the purchase record stores the duration snapshot.
 

@@ -60,11 +60,11 @@ export function Wallet() {
             to={(["available","used"].includes(j.state)?"/reward/":"/journey/")+j.id}>
             <strong className="offerStamp">{j.deal}</strong>
             <div>
-              <small className="passState">{statusLabels[j.state]}</small>
+              <small className="passState">{j.state==='available'&&!j.arrivedAt?'Unlocked · reach restaurant':statusLabels[j.state]}</small>
               <h3>{catalog.value?.find(v=>v.id===j.venue)?.name ?? venues.find(v=>v.id===j.venue)?.name ?? j.venue}</h3>
               <span>{j.title}</span>
               <p><Footprints/> {j.targetKm} km walk</p>
-              {j.state==="active" && <progress aria-label="Walking progress" value={Math.min(j.distance,j.targetKm*1000)} max={j.targetKm*1000}/>}
+              {['active','available'].includes(j.state)&&!j.arrivedAt && <progress aria-label="Walking progress" value={Math.min(j.distance,j.targetKm*1000)} max={j.targetKm*1000}/>}
               <small>{past?"Purchased "+couponTime(j.created):<>Purchased {couponTime(j.created)} · Valid until {couponTime(j.purchaseExpiresAt??j.expires)}</>}</small>
             </div>
             <ArrowRight/>
@@ -108,6 +108,7 @@ export function Journey() {
     [retry,retryRoute] = useState(0),
     [tick, setTick] = useState(Date.now()),
     [message, setMessage] = useState(""),
+    [celebration,setCelebration]=useState(false),
     [route, setRoute] = useState<any>(),
     [position, setPosition] = useState<{ lat: number; lon: number }>(),
     [speedKmh,setSpeedKmh]=useState<number|null>(null),
@@ -205,7 +206,7 @@ export function Journey() {
           const batch=gpsQueue.current.slice(0,24);
           const updated=await api(path+"/samples",{samples:batch});
           gpsQueue.current.splice(0,batch.length);
-          if(live){d.set(updated);setMessage("GPS synced ? uploads every 30 seconds");}
+          if(live){if(j?.state==='active'&&updated.state==='available')setCelebration(true);d.set(updated);setMessage(updated.state==='available'?"Coupon unlocked! Find it in Coupons. Keep going to the restaurant or take another way there before the deadline.":"GPS synced ? uploads every 30 seconds");}
         }
       }finally{sending.current=false;}
     };
@@ -235,14 +236,9 @@ export function Journey() {
       navigator.geolocation.clearWatch(watch);
     };
   }, [path,j?.state,j?.simulated]);
-  async function complete() {
-    if(sending.current)throw Error("GPS is uploading. Confirm arrival again in a moment.");
-    await flushGps.current();
-    const result=await api(path + "/complete", {});
-    if(result.state==='available')nav("/reward/" + id);else{d.set(result);setJourneyTab('progress');setMessage(result.verification?.findings?.join(' ')||'Keep walking; your verified progress is saved.')}
-  }
   return (
     <>
+      {celebration&&<div className="arrivalCelebration" role="dialog" aria-modal="true" aria-labelledby="quota-celebration-title"><div className="arrivalCelebrationCard"><span aria-hidden="true">🎉</span><h2 id="quota-celebration-title">Walking goal complete!</h2><p>Your coupon is unlocked and saved in <Link to="/wallet" onClick={()=>setCelebration(false)}>Coupons</Link>.</p><p>Keep walking to the restaurant, or take another way there. Reach it before <strong>{couponTime(j?.purchaseExpiresAt??j?.expires)}</strong> to use your coupon.</p><div className="actions"><Link className="btn warm" to={`/reward/${id}`} onClick={()=>setCelebration(false)}>View coupon</Link><button onClick={()=>setCelebration(false)}>Keep going</button></div></div></div>}
       <span className="eyebrow">
         <Footprints />
         YOUR JOURNEY
@@ -408,15 +404,7 @@ export function Journey() {
                     journey. The latest accepted reading is cleared on
                     completion or cancellation. Keep this tab visible to record.
                   </p>
-                  <div className="actions">
-                    {j.state === "active" && <button
-                      disabled={a.busy}
-                      className="warm"
-                      onClick={() => a.run(complete)}
-                    >
-                      Confirm arrival
-                    </button>}
-                  </div>
+                  {j.state === "active"&&j.distance<j.targetKm*1000&&<p>Keep walking until your verified {j.targetKm} km goal is complete. The coupon unlocks automatically; you can confirm restaurant arrival afterward.</p>}
                 </>
               )}
               <p role="status">{message}</p>
@@ -519,6 +507,11 @@ export function Reward() {
     [code, setCode] = useState<any>(),
     [qr, setQr] = useState(""),
     [now, setNow] = useState(Date.now());
+  async function reached(){
+    let fix:any;
+    if(!j?.simulated){if(!navigator.geolocation)throw Error('Location is needed to confirm you reached the restaurant.');fix=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lon:p.coords.longitude,accuracy:p.coords.accuracy,time:Date.now()}),e=>reject(Error(e.message||'Could not get your location.')), {enableHighAccuracy:true,timeout:12000,maximumAge:0}));}
+    d.set(await api(path+'/complete',fix??{}));setCode(undefined);setQr('');
+  }
   async function issue() {
     const c = await api(path + "/token", {});
     setCode(c);
@@ -574,8 +567,10 @@ export function Reward() {
           <details className="couponTerms"><summary>Coupon terms</summary>
             <p>{j.terms.replace(" Counter pickup remains available as an accessible alternative.","")}</p>
           </details>
-          {j.state==="available" && j.expires>now && <p>Coupon unlocked · redeem by {couponTime(j.redemptionExpiresAt??j.expires)} (60 minutes after verified arrival).</p>}
-          {j.state === "available" && j.expires > now ? (
+          {j.state==="available" && j.expires>now && <p>Coupon unlocked · reach the restaurant by {couponTime(j.purchaseExpiresAt??j.expires)}. After you tap Reached, you have 60 minutes to redeem.</p>}
+          {j.state==="available" && !j.arrivedAt && j.expires>now && <section className="slab"><h3>Keep going—you’re almost there</h3><p>Your {((j.verifiedDistance??j.distance)/1000).toFixed(2)} km walking effort unlocked this coupon. Continue on foot or use another way to reach the restaurant before {couponTime(j.purchaseExpiresAt??j.expires)}.</p><button className="warm" disabled={a.busy} onClick={()=>a.run(reached)}>Reached the restaurant</button></section>}
+          {j.arrivedAt&&j.verification&&<section className="walkVerification"><h3>Walk score: {j.verification.score}/100</h3><p>Based on {((j.verification.verifiedDistance??j.distance)/1000).toFixed(2)} km verified walking, movement consistency, GPS quality and tracking coverage.</p><p>{j.verification.status} · Restaurant arrival verified</p><WalkFeedback journey={j}/></section>}
+          {j.state === "available" && j.expires > now && j.arrivedAt ? (
             <>
               {code && code.expires > now ? (
                 <>
@@ -601,7 +596,7 @@ export function Reward() {
                 {code ? "Refresh code" : "Show redemption code"}
               </button>
             </>
-          ) : (
+          ) : j.state === "available" && !j.arrivedAt ? null : (
             <>
               <strong>
                 {j.state === "used"

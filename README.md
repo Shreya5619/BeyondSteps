@@ -27,12 +27,12 @@ BeyondSteps is a walking-reward platform that turns everyday restaurant visits i
 4. Add a preorder so the restaurant can prepare ahead.
 5. Start the journey and follow progress on the map.
 6. Receive optional browser notifications while walking.
-7. Confirm arrival and unlock the reward.
+7. Reach the walking quota to unlock the coupon, then continue to the restaurant (or travel another way) before the coupon deadline and tap **Reached**.
 8. Redeem at the counter and discover the next place.
 
 ## Coupon validity
 
-Coupons have restaurant-configured purchase validity, a route-based walking window, and a separate redemption window after arrival. See the [Coupon validity and lifecycle guide](docs/coupon-lifecycle.md) for formulas, state transitions, retry rules and notifications.
+Coupons have restaurant-configured purchase validity, a route-based walking window, and a separate redemption window after arrival. Reaching the walking quota unlocks the coupon immediately; a fresh location inside the restaurant geofence plus the **Reached** action is required before a redemption code can be issued. See the [Coupon validity and lifecycle guide](docs/coupon-lifecycle.md) for formulas, state transitions, retry rules and notifications.
 
 ## Walking verification strategy
 
@@ -40,9 +40,9 @@ BeyondSteps verifies a walk from server-recorded GPS evidence, not from route ob
 
 The backend tracks raw displacement, accuracy-filtered displacement, and verified walking distance separately. It rejects duplicate or out-of-order timestamps, invalid fixes, coordinate jumps that exceed plausible movement plus reported uncertainty, and displacement across long sampling gaps. Small movements inside an accuracy-aware noise threshold are treated as GPS drift. Only supported walking-speed segments contribute to the reward distance; the remaining target uses verified distance.
 
-Completion uses two independent checks: a configurable confidence score and mandatory reward conditions. Confidence weights are speed consistency 30%, GPS quality 25%, tracking continuity 20%, movement plausibility 15%, and distance/duration consistency 10%. Classifications are Verified at 80–100, Needs additional verification at 60–79, and Not verified below 60. Live reward issuance additionally requires the full verified walking target, sufficient GPS samples and coverage, no sustained vehicle-speed pattern, and an accuracy-aware fix within the restaurant geofence. Prototype demo journeys support route feedback and coupon redemption; the merchant preview and completed coupon clearly label a simulated journey as **DEMO COUPON**.
+Completion uses two independent checks: a configurable confidence score and mandatory reward conditions. Confidence weights are speed consistency 30%, GPS quality 25%, tracking continuity 20%, movement plausibility 15%, and distance/duration consistency 10%. Classifications are Verified at 80–100, Needs additional verification at 60–79, and Not verified below 60. Reaching the verified walking target unlocks the coupon and triggers a celebration plus an opt-in push notification. Live redemption codes remain locked until the customer reaches the restaurant within the coupon deadline and confirms arrival with an accuracy-aware GPS fix; arrival also produces the walk score and route feedback prompt. Prototype demo journeys support route feedback and coupon redemption; the merchant preview and completed coupon clearly label a simulated journey as **DEMO COUPON**.
 
-The walking report shows verified distance, GPS quality, movement consistency, continuity, destination verification, score breakdown, and human-readable findings. Thresholds live in the backend `verificationConfig` and are experimental, not a claim of scientific certainty. Demo sessions remain fully explorable, including route feedback and coupon redemption; simulated reward claims are visibly labeled as demo. See [Walking verification and evidence](Frontend/docs/walking-verification.md) for metric definitions, edge-case handling and test coverage.
+The customer walking report shows verified distance, GPS quality, movement consistency, continuity, destination verification, score breakdown, and human-readable findings. Admin → Past Routes exposes the complete session metrics, GPS quality and coverage, speed profile, eligibility reasons, destination check, and optional route-version diagnostics. Live GPS trails require the Cognito `beyondsteps-admins` group. Thresholds live in backend `verificationConfig` and are experimental. Demo sessions remain fully explorable, including route feedback and coupon redemption; simulated reward claims are visibly labeled as demo. See [Walking verification and evidence](Frontend/docs/walking-verification.md) for metric definitions, edge-case handling and test coverage.
 
 ## Restaurant experience
 

@@ -27,7 +27,7 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  else if(pieces[1]==='notifications'&&method==='POST')result=await managePush(e,id,input)
  else if((path==='/roads'||path==='/merchant/roads')&&method==='GET')result=await intelligence(e)
  else if(path==='/assistant/recommendations'&&method==='POST')result=await recommend(e,input)
- else if(path==='/roads/past-routes'&&method==='GET'){result=await pastRoutes(e)}
+ else if(path==='/roads/past-routes'&&method==='GET'){if(!demo&&!req.admin)fail(403,'ADMIN_REQUIRED','Admin access is required to view GPS route history.');result=await pastRoutes(e)}
  else if((path==='/roads/photo'||path==='/merchant/roads/photo')&&method==='GET')result=(await db.get(e.key('roadPhotos#'+hash(e.space+":"+e.user)),z.string().uuid().parse(q.id)))?.data??{}
  else if(path==='/venues'&&method==='GET'){const rows=await db.list('catalog#venues'),existing=new Set(rows.map(r=>r.sk)),missing=venues.filter(v=>!existing.has(v.id));if(missing.length)await db.commit(missing.map(v=>write('catalog#venues',v.id,undefined,v)));const records=await db.list('catalog#venues');result=await Promise.all(records.map(r=>r.data as VenueRecord).filter(v=>!q.area||v.area===q.area).map(v=>presentVenue(e,v)))}
  else if(path==='/leaderboard/weekly'&&method==='GET'){
@@ -59,7 +59,7 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  else if(method==='POST'&&action==='token')result=await e.token(id)
  else if(method==='POST'&&['start','simulate','navigation'].includes(action))result=customerView(await e.change(id,action,input))
  else if(method==='POST'&&action==='preorder')result=customerView(await e.preorder(id,z.array(z.object({id:z.string().max(100),quantity:z.number().int().min(1).max(20)})).max(20).parse(input.items)))
- else if(method==='POST'&&action)result=customerView(await e.change(id,action,action==='samples'?input.samples:action==='sharing'?input.share:input.mode))
+ else if(method==='POST'&&action)result=customerView(await e.change(id,action,action==='samples'?input.samples:action==='sharing'?input.share:action==='complete'?input:input.mode))
  else fail(404,'NOT_FOUND','Unknown journey action.')}
  else if(path==='/wallet'&&method==='GET')result=(await e.wallet()).map(customerView)
  else if(path==='/merchant/request'&&method==='POST'){

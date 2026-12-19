@@ -71,12 +71,12 @@ export async function deliverPush(db:Store,user:string,message:PushMessage,key:s
  if(failed)throw Error('Browser push delivery failed; retry pending.')
  return delivered
 }
-export function journeyMessage(j:Pick<Journey,'id'|'state'|'distance'|'targetKm'|'title'>,now=Date.now()):PushMessage{
+export function journeyMessage(j:Pick<Journey,'id'|'state'|'distance'|'targetKm'|'title'|'purchaseExpiresAt'>,now=Date.now()):PushMessage{
  const percent=Math.min(100,Math.max(0,Math.floor(j.distance/(j.targetKm*1000||1)*100)))
  const blocks=Math.floor(percent/10),bar='■'.repeat(blocks)+'□'.repeat(10-blocks)
  const active=j.state==='active'
- const title=active?`Walking · ${percent}%`:j.state==='available'?'Walk complete — reward unlocked':`Journey ${j.state}`
- return {title,body:active?`${bar} ${percent}%\n${(j.distance/1000).toFixed(2)} / ${j.targetKm} km · ${j.title}\nLast GPS sync; tracking may pause when the app is closed.`:j.title,
+ const title=active?`Walking · ${percent}%`:j.state==='available'?'Coupon unlocked!':`Journey ${j.state}`
+ return {title,body:active?`${bar} ${percent}%\n${(j.distance/1000).toFixed(2)} / ${j.targetKm} km · ${j.title}\nLast GPS sync; tracking may pause when the app is closed.`:j.state==='available'?`Your ${j.title} coupon is in Coupons. Keep going to the restaurant or take another way there by ${new Date(j.purchaseExpiresAt??now).toLocaleString()}. Tap Reached when you arrive.`:j.title,
   tag:'journey-'+j.id,url:(j.state==='available'?'/reward/':'/journey/')+j.id,timestamp:now,silent:active&&j.distance>0}
 }
 export function orderStatusMessage(j:Pick<Journey,'id'|'title'|'venue'>,status:'Preparing'|'Ready'|'Collected',now=Date.now()):PushMessage{

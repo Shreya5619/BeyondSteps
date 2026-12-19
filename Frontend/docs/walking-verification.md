@@ -1,6 +1,8 @@
 # Walking verification and evidence
 
-BeyondSteps evaluates whether a customer completed a genuine walking journey and arrived at the selected restaurant. The system does not require a person to follow one planned path. Alternative routes, loops, detours, direction changes, and stops are valid parts of a walk.
+BeyondSteps verifies genuine walking distance and arrival at the selected restaurant. It does not require one prescribed path. Alternative routes, loops, detours, direction changes, and breaks are valid parts of a walk.
+
+Quota unlock and restaurant arrival are separate milestones: reaching the walking target saves the coupon and sends an unlock notification. The redeemable code remains locked until the customer reaches the restaurant and confirms arrival before the coupon deadline.
 
 ## Evidence flow
 
@@ -9,69 +11,77 @@ Browser GPS samples
         ↓
 Backend validates time, accuracy, coordinates, and plausible displacement
         ↓
-Noise filtering + long-gap exclusion
+Noise filtering and long-gap exclusion
         ↓
-Raw / filtered / verified distance and movement metrics
+Raw, filtered, and verified distance plus movement metrics
         ↓
-Confidence score + independent reward eligibility gates
+Confidence score and independent reward eligibility gates
         ↓
-Atomic transition to redeemable coupon only when verified
+Quota unlock notification → restaurant arrival check → score and feedback
         ↓
-Analytics availbale for verification in the admin dashboard
+Admin Past Routes verification report
 ```
 
-The client sends GPS samples; the backend timestamps acceptance, validates them, calculates distances and score, and issues the reward state. The client cannot submit a distance or confidence score. Reward creation is an idempotent state transition on the journey record, and coupon redemption uses a separate atomic claim.
+The client sends GPS samples. The backend validates timestamps, accuracy, coordinates, and displacement, calculates distances and score, and controls quota unlock, arrival, and reward issuance. The client cannot submit a distance or confidence score. A fresh destination geofence check is required when the customer taps **Reached**. Live reward token creation and redemption use conditional atomic writes. Prototype demo journeys can simulate the full process, collect route feedback, and redeem coupons; the coupon is clearly labeled **DEMO COUPON**. Live route history is available only to Cognito users in the `beyondsteps-admins` group.
 
 ## Distance accounting
 
-- **Raw distance** is the sum of plausible GPS segment displacement before noise filtering. It is diagnostic and never directly satisfies the coupon target.
+- **Raw GPS distance** is the sum of plausible GPS segment displacement before noise filtering. It is diagnostic and never directly satisfies the coupon target.
 - **Filtered distance** is plausible displacement after subtracting an accuracy-aware noise allowance.
-- **Verified walking distance** is filtered displacement from intervals that fall within the configured walking-speed envelope. This is the only distance used for target progress and reward eligibility.
-- GPS points with duplicate/out-of-order timestamps, invalid accuracy, implausible coordinate displacement, or invalid time bounds are discarded.
-- A segment crossing a significant sampling gap is not credited. The gap is recorded in continuity metrics; missing displacement is never estimated across that interval.
+- **Verified walking distance** is filtered displacement from intervals within the configured walking-speed envelope. This alone drives target progress and live reward eligibility.
+- Duplicate or out-of-order timestamps, invalid accuracy, implausible coordinate displacement, and fixes outside the journey time bounds are discarded.
+- A segment crossing a significant sampling gap receives no credit. The gap contributes to continuity metrics; missing displacement is never estimated.
 - Repeated stationary points and small accuracy-scale jitter do not add walking distance.
 
-The current filter uses a noise allowance derived from the uncertainty of both fixes, bounded to 4–30 metres. Plausibility allows displacement up to 5 m/s plus twice the combined reported GPS uncertainty. Segments with average speed above 8 km/h do not add walking credit. Sustained speed above 12 km/h across several consecutive intervals is a mandatory review failure; isolated spikes reduce movement confidence but do not by themselves disqualify a walk.
+The filter derives a noise allowance from both fixes' reported uncertainty, bounded to 4–30 metres. Plausibility allows displacement up to 5 m/s plus twice the combined uncertainty. Segments averaging above 8 km/h receive no walking credit. Sustained speed above 12 km/h across several consecutive intervals is flagged; an isolated spike alone does not disqualify a walk.
 
 ## Route freedom and route versions
 
-Navigation can recalculate against the user's position and remaining target. Each planned route version is recorded with its activation time, and accepted GPS samples carry the version current at recording. Route comparisons are diagnostic only; route adherence is excluded from the confidence weights and cannot reduce eligibility. The current UI may show route geometry and turn cues to help navigation.
+Navigation can recalculate against the user's position and remaining target. Each planned route version is recorded with its activation time, and accepted GPS samples carry the version active when recorded. Route comparisons are diagnostic only; route adherence is excluded from confidence weights and eligibility. The UI may show route geometry and turn cues as navigation guidance.
 
 ## Confidence model
 
-The backend keeps the initial weights and classification thresholds in `verificationConfig`:
+Initial weights and thresholds live in backend `verificationConfig`:
 
 | Signal | Weight | What it reflects |
 | --- | ---: | --- |
-| Speed consistency | 30% | Plausibility of average moving speed against a comfortable walking range. |
+| Speed consistency | 30% | Average moving speed relative to a comfortable walking range. |
 | GPS accuracy and quality | 25% | Reported accuracy and reliability of accepted samples. |
-| Tracking continuity | 20% | Sampling gaps and temporal coverage of the session. |
-| Movement plausibility | 15% | Unsupported high-speed intervals and GPS movement patterns. |
+| Tracking continuity | 20% | Sampling gaps and temporal coverage. |
+| Movement plausibility | 15% | High-speed intervals and GPS movement patterns. |
 | Distance and duration consistency | 10% | Verified distance relative to the target. |
 
-Classifications are experimental: **80–100 Verified**, **60–79 Needs additional verification**, and **below 60 Not verified**. Weights and thresholds are configuration constants, ready for future calibration from reviewed sessions.
+Classifications are experimental: **80–100 Verified**, **60–79 Needs additional verification**, and **below 60 Not verified**. Weights, score thresholds, minimum sample count, and minimum reliable coverage are configurable starting values for calibration against reviewed sessions.
 
 ## Mandatory reward conditions
 
-Confidence is never sufficient by itself. Reward issuance separately requires:
+Confidence alone cannot issue a live reward. The backend independently requires:
 
 1. Verified walking distance meets the coupon target.
-2. At least four accepted GPS samples and at least 25% reliable tracking coverage.
-3. A final reliable fix inside an accuracy-aware destination radius (35 metres base, widened by GPS accuracy and capped at 150 metres).
-4. No sustained pattern of consecutive vehicle-speed intervals.
-5. For live accounts, a recorded GPS session that passes the walking verification checks. Prototype demo workspaces may simulate arrival, provide route feedback, and redeem coupons so the complete product flow can be explored; coupon previews and completed coupons display a **DEMO COUPON** label for simulated journeys.
+2. At least four accepted GPS samples and 25% reliable tracking coverage.
+3. A final reliable fix inside the accuracy-aware restaurant radius (35 metres base, widened by GPS accuracy and capped at 150 metres).
+4. No sustained sequence of vehicle-speed intervals.
+5. A completed backend verification before a live redemption code can be issued.
 
-Only a `Verified` live session satisfying those conditions moves into the redeemable state. Lower confidence or failed conditions preserve the session assessment, leave the live reward locked, and provide findings so the person can continue walking or retry where appropriate. Prototype demo workspaces intentionally let a simulated arrival proceed through route feedback and coupon redemption; the merchant flow marks these as **DEMO COUPON** so they are distinguishable from live verified walks. Missing optional step-count or motion sensors do not lower the score; those sensors are not currently integrated.
+After quota unlock, the customer can keep walking or use another mode of travel to reach the restaurant before the coupon deadline. Arrival generates the final score breakdown and asks for route feedback. Prototype demo workspaces allow a simulated walk to proceed through arrival, feedback, and redemption; these coupons are visibly labeled **DEMO COUPON**. Optional step-count and motion sensors are not integrated, and their absence does not lower the GPS-only score.
 
 ## Reported movement metrics
 
-The saved walk session includes average moving speed, median and 95th-percentile interval speeds, maximum raw speed, maximum sustained-speed summary, accepted/discarded samples, GPS accuracy totals, largest sampling gap, and coverage. The customer and Road Intelligence reports expose verified distance, GPS quality, movement consistency, destination status, score components, and readable findings. All these can be seen on the admin dashboard
+Admin → **Past Routes** exposes the persisted verification details for each completed walk:
+
+- Raw GPS, filtered, and verified walking distance, plus target distance remaining at completion.
+- Session duration, moving time, average session speed, average moving speed, median interval speed, maximum raw speed, maximum sustained speed, and 95th-percentile speed.
+- Received, accepted, discarded, accurate, and implausible GPS fix counts; mean reported accuracy; GPS quality score; and a speed sample plot.
+- Longest sampling gap, covered time, reliable coverage percentage, stationary drift, high-speed fixes, and sustained vehicle-speed intervals.
+- Confidence score and weighted components, classification, destination distance and geofence radius, proximity, movement plausibility, distance consistency, findings, and eligibility outcome.
+- Route versions and route adherence as optional diagnostics, with each GPS sample tied to the route version active at capture. Route adherence never affects the score.
+
+The report is served by `/roads/past-routes` and returns the latest 100 completed sessions. GPS tracks and findings are persisted with the journey in DynamoDB. The AWS SAM template provisions the table and Cognito administrator group; the API handler checks the group claim before returning live GPS trails. Demo history stays within its selected demo workspace. Older records may not contain fields introduced by newer verification versions.
 
 ## Current limits and calibration
 
-GPS evidence is imperfect: urban canyons, indoor locations, device settings, and operating-system suspension can reduce accuracy or coverage. The system avoids crediting unsupported travel across gaps, but GPS alone cannot prove a person’s exact mode of movement. Thresholds are starting safeguards and should be tuned against consented, reviewed sessions before being treated as calibrated fraud detection. Step counts, motion sensors, merchant-assisted arrival, and human-review tooling are not currently part of the scorer. Admin dahsboard present the metrics but processing system for this has yet to be implmented
+Urban canyons, indoor locations, device settings, and operating-system suspension can reduce GPS accuracy or coverage. GPS alone cannot prove a person's exact mode of movement. Thresholds are starting safeguards, not calibrated fraud detection; tune them against consented, reviewed sessions. Step counts and motion sensors are not currently part of the scorer.
 
 ## Automated coverage
 
-Tests cover score bands and the independent gates for varied walking pace, route independence, incomplete distance, destination arrival, low coverage, sustained vehicle-speed patterns, isolated spikes, invalid/duplicate fixes, breaks, stationary drift, and route-version/sample linkage. Existing engine tests cover reward issuance state, idempotent coupon claims, and redemption. Demo simulation deliberately supports coupon redemption for prototype exploration and is tested separately from live eligibility. Device-level GPS and sensor behavior still needs acceptance testing on supported phones.
-
+Automated tests exercise varied walking pace, alternative routes, repeated route geometry, incomplete distance, destination arrival, low coverage, sustained vehicle-speed sequences, isolated spikes, invalid and duplicate fixes, tracking gaps, stationary drift, route-version/sample linkage, demo coupon redemption, and administrator metric serialization and access controls. Device-level GPS and sensor behavior still needs acceptance testing on supported phones.

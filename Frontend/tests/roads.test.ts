@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {Engine} from '../services/api/engine'
 import {LocalStore} from '../services/api/store'
-import {balanced,feedback,intelligence} from '../services/api/roads'
+import {balanced,feedback,intelligence,pastRoutes} from '../services/api/roads'
 import {redeem} from '../services/api/merchant'
 
 test('redeemed walks influence qualifying routes exactly once',async()=>{
@@ -29,4 +29,11 @@ test('redeemed walks influence qualifying routes exactly once',async()=>{
   const repeated=await intelligence(e)
   assert.equal(repeated.reports.length,1)
   assert.equal(repeated.segments[0].confidence,0) // this simulated test track has no recorded road cells
+})
+test('admin past-route records expose the full verification metric set',async()=>{
+ const e=new Engine(new LocalStore(),'demo:past-route-metrics','walker'),id=await e.reserve('ember-1km','walk',randomUUID())
+ await e.change(id,'start',{plannedRoute:[[77.63,12.97],[77.64,12.971]],plannedDistance:1100});await e.change(id,'simulate',null);await e.change(id,'complete',null)
+ const [record]=await pastRoutes(e);assert.ok(record);assert.ok(record.distances.rawGpsM>=0);assert.ok(record.distances.filteredM>=0);assert.ok(record.distances.verifiedWalkingM>=0)
+ const session=record.walkSession!;for(const key of ['durationSeconds','movingSeconds','averageAccuracyM','acceptedFixes','discardedFixes','maxGapSeconds','coveredSeconds','coverageRatio','stationaryDriftM','averageMovingSpeedKmh','medianSpeedKmh','maxRawSpeedKmh','maxSustainedSpeedKmh','p95SpeedKmh','sustainedVehicleIntervals','routeChecks'])assert.ok(key in session,`past-route session includes ${key}`)
+ assert.ok(record.verification.breakdown.length===5);assert.ok(Array.isArray(record.verification.findings));assert.ok(record.routeVersions.length>=1)
 })

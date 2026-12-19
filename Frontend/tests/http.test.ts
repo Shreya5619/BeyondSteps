@@ -13,6 +13,7 @@ test('demo headers cannot authenticate live calls or access another workspace',a
  assert.equal((await req('/demo/journeys', {offer:'ember-1km',mode:'counter'},'bad')).statusCode,400)
 })
 test('CORS preflight does not require authentication or demo workspace headers',async()=>{for(const path of ['/demo/offers','/live/merchant/profile']){const response=await dispatch(new LocalStore(),{path,method:'OPTIONS',headers:{}});assert.equal(response.statusCode,204)}})
+test('live past-route GPS history is restricted to Cognito administrators',async()=>{const db=new LocalStore();assert.equal((await dispatch(db,{path:'/live/roads/past-routes',method:'GET',actor:'visitor',headers:{}})).statusCode,403);assert.equal((await dispatch(db,{path:'/live/roads/past-routes',method:'GET',actor:'admin',admin:true,headers:{}})).statusCode,200)})
 test('restaurant signup supports multiple profiles per owner and lists all owned restaurants',async()=>{const db=new LocalStore(),user='restaurant-owner',e=new Engine(db,'live:restaurant-test',user),photo=`restaurants/${hash(user).slice(0,32)}/${randomUUID()}.png`
  const profile=await registerRestaurant(e,{name:'Garden Table',description:'Seasonal plant-forward plates',area:'Indiranagar',address:'12 Sample Road',hours:'08:00-20:00',lat:12.9717,lon:77.6412,stepFree:true,imageKey:photo,menuItems:[{name:'Herb Bowl',description:'Greens and grains',price:280,diet:['Vegan','Gluten-free'],allergens:''}]})
  assert.equal((await db.get('catalog#venues',profile.id))?.data.name,'Garden Table')
@@ -37,8 +38,8 @@ test('local demo restaurant signup saves a profile and exposes it to customers w
 })
 test('clock expiry, poor fixes, duplicate samples, rotation and release of unused rewards',async()=>{const db=new LocalStore();let now=Date.now();const visitor=new Engine(db,'demo:test','guest',()=>now),merchant=new Engine(db,'demo:test','counter',()=>now)
  const id=await visitor.reserve('ember-1km','walk','r');await visitor.change(id,'start',{});const good={lat:12.9717,lon:77.6412,time:now,accuracy:8}
- await visitor.change(id,'samples',[{...good,accuracy:200}]);assert.equal((await visitor.change(id,'complete',null)).verification.status,'Not verified')
- await visitor.change(id,'samples',[good,good]);assert.equal((await visitor.raw(id)).data.distance,0);assert.equal((await visitor.change(id,'complete',null)).verification.status,'Not verified');await visitor.change(id,'simulate',null);assert.equal((await visitor.change(id,'complete',null)).verification.status,'Not verified');assert.ok((await visitor.token(id)).token);now+=7200000
+ await visitor.change(id,'samples',[{...good,accuracy:200}]);await assert.rejects(visitor.change(id,'complete',null),/quota/i)
+ await visitor.change(id,'samples',[good,good]);assert.equal((await visitor.raw(id)).data.distance,0);await assert.rejects(visitor.change(id,'complete',null),/quota/i);await visitor.change(id,'simulate',null);assert.equal((await visitor.change(id,'complete',null)).verification.status,'Not verified');assert.ok((await visitor.token(id)).token);now+=7200000
  await visitor.expire(id);assert.equal((await visitor.offer('ember-1km')).data.remaining,40);await assert.rejects(visitor.token(id))
 })
 test('route preview carries the selected coupon target and reports whether it is met',async()=>{const db=new LocalStore(),room=randomUUID(),headers={'x-demo-room':room,'x-demo-role':'customer'}
