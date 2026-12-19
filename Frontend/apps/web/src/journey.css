@@ -1,7 +1,12 @@
 .turn-cues{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}
 .turn-cues span{padding:8px 12px;border-radius:999px;background:#eef3f8;color:#24415e;font-weight:650}
 .turn-cues .currentTurn{background:#174d9b;color:white}
+.navigation-banner ~ .turn-cues:not(.next-turn-cue){display:none}
 .navigation-banner strong{display:block}
+.journeyTabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:14px 0;position:sticky;top:0;z-index:3;padding:6px;border:1px solid #dce8e1;border-radius:14px;background:#f8fbf9;box-shadow:0 5px 16px #173d2912}
+.journeyTabs button{border:0;border-radius:10px;padding:10px 7px;background:transparent;color:#567064;font:inherit;font-size:.82rem;font-weight:750;cursor:pointer}
+.journeyTabs button.active{background:#173d29;color:#fff;box-shadow:0 3px 9px #173d2930}
+@media(max-width:520px){.journeyTabs{gap:3px;margin-inline:-4px}.journeyTabs button{padding:9px 3px;font-size:.72rem}}
 .walkVerification{margin:18px 0;padding:18px;border:1px solid #dce8e1;border-radius:18px;background:linear-gradient(145deg,#f4fbf6,#f5f8fc);color:#193b2b}
 .verificationHead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .verificationHead strong{font-size:1.15rem}

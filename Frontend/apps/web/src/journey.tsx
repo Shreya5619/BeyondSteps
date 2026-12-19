@@ -114,6 +114,7 @@ export function Journey() {
     [heading, setHeading] = useState<number | null>(null),
     [orderQuantities, setOrderQuantities] = useState<Record<string, number>>({});
   const [selectedRoadSegment, setSelectedRoadSegment] = useState("");
+  const [journeyTab, setJourneyTab] = useState<"progress"|"preorder"|"report"|"notifications">("progress");
   const [roadIssue, setRoadIssue] = useState("");
   const [roadReportMessage, setRoadReportMessage] = useState("");
   const [avoidSegment,setAvoidSegment]=useState("");
@@ -246,9 +247,12 @@ export function Journey() {
         YOUR JOURNEY
       </span>
       <h1>{v?.name ?? "Walking journey"}</h1>
+      <nav className="journeyTabs" aria-label="Journey sections">
+        {([["progress","Progress & map"],["preorder","Preorder"],["report","Report"],["notifications","Notifications"]] as const).map(([key,label])=><button key={key} type="button" className={journeyTab===key?"active":undefined} aria-current={journeyTab===key?"page":undefined} onClick={()=>setJourneyTab(key)}>{label}</button>)}
+      </nav>
       <Notice message={d.error || a.error} />
-      {j&&['reserved','active'].includes(j.state)&&<WalkProgress key={j.id} distance={j.distance} targetKm={j.targetKm} state={j.state} simulated={j.simulated}/>}
-      {j&&['reserved','active'].includes(j.state)&&<NotificationSettings/>}
+      {journeyTab==="progress"&&j&&['reserved','active'].includes(j.state)&&<WalkProgress key={j.id} distance={j.distance} targetKm={j.targetKm} state={j.state} simulated={j.simulated}/>}
+      {journeyTab==="notifications"&&j&&['reserved','active'].includes(j.state)&&<NotificationSettings/>}
       {j && v && (
         <section className="slab">
           <span className="deal static">{j.state}</span>
@@ -299,6 +303,7 @@ export function Journey() {
                   {j.mode==="walk"&&!j.simulated&&<button type="button" disabled={a.busy} onClick={()=>a.run(async()=>{d.set(await api(path+"/simulate",plannedRoutePayload(route)));setMessage("Walk simulated. Confirm arrival when ready.")})}>Simulate arrival</button>}
                   <div className="turn-cues" aria-label="Upcoming walking directions">{(route.steps??[]).slice(1,4).map((step:any,i:number)=>{const cue=turnCue(step.instruction??'',step.type,step.direction);return <span key={i}><b>{cue.icon}</b> {cue.label}{step.distance?` · ${Math.round(step.distance)} m`:''}</span>})}</div>
                   <div className="compass" aria-label="Walking direction"><Compass style={{transform:`rotate(${heading ?? 0}deg)`}} /> {heading === null ? "Move to calibrate direction" : `${Math.round(heading)}° heading`}</div>
+                  {(()=>{const step=(route.steps??[]).find((candidate:any)=>{const cue=turnCue(candidate.instruction??'',candidate.type,candidate.direction);return cue.label==='Turn left'||cue.label==='Turn right'});if(!step)return null;const cue=turnCue(step.instruction??'',step.type,step.direction);return <div className="turn-cues next-turn-cue" aria-label="Next turn"><span><b>{cue.icon}</b> Next: {cue.label}{step.distance?` · ${Math.round(step.distance)} m`:''}</span></div>})()}
                   {j.speedFlag && <p className="warning">High GPS speed estimate detected. Location speed can be inaccurate; please check that the route and distance look right.</p>}
                   <p>
                     {route.reason} {route.source} · {(route.distance / 1000).toFixed(2)} km
@@ -322,7 +327,7 @@ export function Journey() {
               {j.state==="active"&&avoidSegment&&!preferShortest&&<div className="routeChoice" role="status"><p>A road segment was reported unsafe. The current route avoids it and may be longer than the shortest route.</p><button type="button" disabled={routeChoiceBusy} onClick={()=>chooseRoute(true)}>{routeChoiceBusy?"Finding shortest route…":"Choose shortest qualifying route instead"}</button></div>}
               {j.state==="active"&&preferShortest&&<div className="routeChoice" role="status"><p>{routeChoiceMessage||`Shortest qualifying route selected · ${(route?.distance/1000).toFixed(2)} km planned · ${j.targetKm} km target. This route may pass through the reported segment.`}</p><button type="button" disabled={routeChoiceBusy} onClick={()=>chooseRoute(false)}>{routeChoiceBusy?"Restoring route…":"Use road-rated route instead"}</button></div>}
               {routeChoiceMessage&&(!preferShortest||routeChoiceBusy)&&<p className="routeChoiceMessage" role="status">{routeChoiceMessage}</p>}
-              {j.state === "active" && j.mode === "walk" && <section className="slab">
+              {journeyTab === "report" && j.state === "active" && j.mode === "walk" && <section className="slab">
                 <h3>Report a road problem</h3>
                 <p>Tap a highlighted road segment on the map, choose what you found, then submit. The report affects only that segment.</p>
                 {!selectedRoadSegment ? <p role="status">Select a highlighted segment on the map.</p> : <p role="status">Selected road segment · {selectedRoadSegment.slice(0,10)}</p>}
@@ -360,18 +365,18 @@ export function Journey() {
                   <button className="warm" disabled={a.busy} onClick={()=>a.run(start)}>Start journey</button>
                 </div>
               </>}
-              {j.draft && <section className="slab">
+              {journeyTab === "preorder" && j.draft && <section className="slab">
                 <h3>Saved preorder</h3>
                 <p>Sent to the restaurant when you start walking.</p>
                 {j.draft.map((item:any)=><p key={item.id}>{item.quantity} × {item.name} · ₹{item.price*item.quantity}</p>)}
               </section>}
-              {j.order && (
+              {journeyTab === "preorder" && j.order && (
                 <section className="slab">
                   <h3>Preorder · {j.order.status === "Preparing" ? "Cooking started" : j.order.status === "Ready" ? "Cooking finished" : j.order.status}</h3>
                   <ul>{j.order.items.map((item: any) => <li key={item.id}>{item.name} × {item.quantity} · ₹{(item.price * item.quantity).toFixed(2)}</li>)}</ul>
                 </section>
               )}
-              {(!j.order || j.order.status==="Placed") && (
+              {journeyTab === "preorder" && (!j.order || j.order.status==="Placed") && (
                 <section className="menuList">
                   <h3>{j.order || j.draft ? "Add more items" : "Preorder dishes"}</h3>
                   <PreorderPicker menu={menuForVenue(v)} quantities={orderQuantities} setQuantities={setOrderQuantities}/>
