@@ -48,7 +48,8 @@ The customer walking report shows verified distance, GPS quality, movement consi
 
 Restaurants can:
 
-- Create a restaurant profile, location, menu, dishes, prices, dietary labels, and allergen information.
+- Create a restaurant profile, location, and editable menu with prices, dietary labels, allergens, optional calories and protein per serving, and whether each dish is served hot.
+- Ask the Bedrock restaurant assistant for nearby hot dishes, lower-calorie meals, or high-protein options. It matches restaurant-entered menu values and displays the specific dishes; nutrition entries are estimates supplied by restaurants.
 - Publish offers and walking challenges.
 - Receive and manage customer preorders.
 - See incoming walkers and shared locations when customers choose to share them.

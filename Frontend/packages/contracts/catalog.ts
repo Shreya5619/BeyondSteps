@@ -9,7 +9,7 @@ export const venues = [
   {id:'kettle',rating:4.9,diet:['Vegan', 'Vegetarian', 'Gluten-free'],name:'Little Kettle',area:'Koramangala',food:'Kitchen',special:'Ginger lentil bowl',deal:'20% off',address:'22, sample 6th Cross',lat:12.937,lon:77.62,stepFree:true,art:'soup',allergens:'Ask staff about preparation'}
 ] as const
 export type Venue = typeof venues[number]
-export type MenuItem = {id:string,name:string,description:string,price:number,diet:('Vegan'|'Vegetarian'|'Gluten-free')[],allergens:string}
+export type MenuItem = {id:string,name:string,description:string,price:number,diet:('Vegan'|'Vegetarian'|'Gluten-free')[],allergens:string,calories?:number,proteinGrams?:number,isHot?:boolean}
 export type VenueRecord = {id:string,rating:number,diet:readonly string[],name:string,area:string,food:string,special:string,deal:string,address:string,lat:number,lon:number,stepFree:boolean,art:string,allergens:string,description?:string,hours?:string,imageKey?:string,imageUrl?:string,menuItems?:MenuItem[]}
 export function menuForVenue(v:VenueRecord):MenuItem[]{
  if(v.menuItems?.length)return v.menuItems

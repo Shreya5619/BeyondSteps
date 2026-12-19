@@ -14,7 +14,9 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
+  menuForVenue,
   restaurantTypes,
+  type MenuItem,
   type Offer,
   type VenueRecord,
 } from "../../../packages/contracts/catalog";
@@ -394,7 +396,14 @@ function VenueSettings({ venue }: { venue: string }) {
   const d = useData("/merchant/settings?venue=" + venue),
     profile = useData<VenueRecord>("/venue/" + venue),
     a = useAction(),
-    [saved, setSaved] = useState(false);
+    [saved, setSaved] = useState(false),
+    [menu, setMenu] = useState<MenuItem[]>([]);
+  useEffect(() => {
+    if (profile.value) setMenu(menuForVenue(profile.value));
+  }, [profile.value]);
+  function updateMenuItem(index:number, patch:Partial<MenuItem>) {
+    setMenu(items=>items.map((item,i)=>i===index?{...item,...patch}:item));
+  }
   return (
     <section className="slab">
       <h2>Venue settings</h2>
@@ -435,6 +444,25 @@ function VenueSettings({ venue }: { venue: string }) {
           {saved && <p role="status">Settings saved.</p>}
         </form>
       )}
+      {profile.value?.id.startsWith("restaurant-") && <form className="menuEditor merchantMenuEditor" onSubmit={e=>{e.preventDefault();a.run(async()=>{const updated=await api<VenueRecord>("/merchant/menu",{venue,menuItems:menu.map(item=>({...item,price:Number(item.price)}))});setMenu(menuForVenue(updated));profile.set(updated);setSaved(true)})}}>
+        <h3>Edit restaurant menu</h3>
+        <p>Changes appear in the customer restaurant guide and preorder menu.</p>
+        {menu.map((item,index)=><fieldset className="menuItem" key={item.id}>
+          <legend>Dish {index+1}</legend>
+          <label>Dish name<input required minLength={2} maxLength={100} value={item.name} onChange={e=>updateMenuItem(index,{name:e.target.value})}/></label>
+          <label>Dish description<textarea maxLength={300} value={item.description} onChange={e=>updateMenuItem(index,{description:e.target.value})}/></label>
+          <label>Price (₹)<input required type="number" min="0" max="100000" step="0.01" value={item.price} onChange={e=>updateMenuItem(index,{price:Number(e.target.value)})}/></label>
+          <label>Calories per serving<input type="number" min="1" max="5000" step="1" placeholder="Optional" value={item.calories??""} onChange={e=>updateMenuItem(index,{calories:e.target.value===""?undefined:Number(e.target.value)})}/></label>
+          <label>Protein per serving (g)<input type="number" min="0" max="500" step="0.1" placeholder="Optional" value={item.proteinGrams??""} onChange={e=>updateMenuItem(index,{proteinGrams:e.target.value===""?undefined:Number(e.target.value)})}/></label>
+          <label className="inlineCheck"><input type="checkbox" checked={!!item.isHot} onChange={e=>updateMenuItem(index,{isHot:e.target.checked})}/> Served hot</label>
+          <label>Allergens<input maxLength={300} value={item.allergens} onChange={e=>updateMenuItem(index,{allergens:e.target.value})}/></label>
+          <fieldset className="inlineCheck"><legend>Dietary options</legend>{(["Vegan","Vegetarian","Gluten-free"] as const).map(diet=><label key={diet}><input type="checkbox" checked={item.diet.includes(diet)} onChange={e=>updateMenuItem(index,{diet:e.target.checked?[...new Set([...item.diet,diet])]:item.diet.filter(x=>x!==diet)})}/>{diet}</label>)}</fieldset>
+          <button type="button" disabled={menu.length===1} onClick={()=>setMenu(items=>items.filter((_,i)=>i!==index))}><Trash2/>Remove dish</button>
+        </fieldset>)}
+        <div className="actions"><button type="button" disabled={menu.length>=40} onClick={()=>setMenu(items=>[...items,{id:crypto.randomUUID(),name:"",description:"",price:0,diet:[],allergens:"",isHot:false}])}><Plus/>Add dish</button><button className="warm" disabled={a.busy}>{a.busy?"Saving menu…":"Save menu"}</button></div>
+        {saved&&<p role="status">Restaurant changes saved.</p>}
+        <Notice message={a.error}/>
+      </form>}
       {profile.value && <button className="danger" type="button" onClick={()=>{if(confirm("Delete this restaurant and its offers?"))a.run(async()=>{await api("/merchant/profile/delete",{venue});location.href="/merchant/dashboard"})}}>Delete restaurant</button>}
       <Notice message={d.error || a.error} />
     </section>
@@ -521,6 +549,9 @@ type MenuDraft = {
   price: string;
   diet: string[];
   allergens: string;
+  calories: string;
+  proteinGrams: string;
+  isHot: boolean;
 };
 const blankDish = (): MenuDraft => ({
   name: "",
@@ -528,6 +559,9 @@ const blankDish = (): MenuDraft => ({
   price: "",
   diet: [],
   allergens: "",
+  calories: "",
+  proteinGrams: "",
+  isHot: false,
 });
 async function demoCover(file:File) {
   const bitmap = await createImageBitmap(file);
@@ -720,6 +754,8 @@ export function RestaurantSignup() {
               menuItems: menu.map((item) => ({
                 ...item,
                 price: Number(item.price),
+                calories:item.calories.trim()?Number(item.calories):undefined,
+                proteinGrams:item.proteinGrams.trim()?Number(item.proteinGrams):undefined,
               })),
             });
             sessionStorage.setItem("venue", created.id);
@@ -929,6 +965,9 @@ export function RestaurantSignup() {
                   onChange={(e) => updateDish(index, { price: e.target.value })}
                 />
               </label>
+              <label>Calories per serving<input type="number" min="1" max="5000" step="1" placeholder="Optional" value={item.calories} onChange={e=>updateDish(index,{calories:e.target.value})}/></label>
+              <label>Protein per serving (g)<input type="number" min="0" max="500" step="0.1" placeholder="Optional" value={item.proteinGrams} onChange={e=>updateDish(index,{proteinGrams:e.target.value})}/></label>
+              <label className="inlineCheck"><input type="checkbox" checked={item.isHot} onChange={e=>updateDish(index,{isHot:e.target.checked})}/> Served hot</label>
               <fieldset>
                 <legend>Dietary information</legend>
                 {["Vegan", "Vegetarian", "Gluten-free"].map((tag) => (

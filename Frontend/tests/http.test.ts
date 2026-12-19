@@ -36,6 +36,11 @@ test('local demo restaurant signup saves a profile and exposes it to customers w
  const offers=await dispatch(db,{path:'/demo/offers',method:'GET',headers})
  assert.ok(JSON.parse(offers.body).some((offer:{venue:string})=>offer.venue===profile.id))
 })
+test('restaurant owners can edit menu details and customers receive the updated menu and description',async()=>{const db=new LocalStore(),room=randomUUID(),headers={'x-demo-room':room,'x-demo-role':'merchant'},body={name:'Local Test Kitchen',description:'Fresh neighbourhood meals',area:'Indiranagar',address:'12 Sample Road',hours:'08:00-20:00',lat:12.9717,lon:77.6412,stepFree:true,menuItems:[{name:'Herb Bowl',description:'Greens and grains',price:280,diet:['Vegan'],allergens:''}]}
+ const signup=await dispatch(db,{path:'/demo/merchant/signup',method:'POST',headers,body:JSON.stringify(body)}),profile=JSON.parse(signup.body),updated=await dispatch(db,{path:'/demo/merchant/menu',method:'POST',headers,body:JSON.stringify({venue:profile.id,menuItems:[{...profile.menuItems[0],name:'Roasted Herb Bowl',description:'Warm greens and grains',price:310,allergens:'Sesame',calories:420,proteinGrams:24,isHot:true}]})})
+ assert.equal(updated.statusCode,200,updated.body);const venue=await dispatch(db,{path:'/demo/venue/'+profile.id,method:'GET',headers}),customer=JSON.parse(venue.body)
+ assert.equal(customer.menuItems[0].name,'Roasted Herb Bowl');assert.equal(customer.menuItems[0].price,310);assert.equal(customer.menuItems[0].calories,420);assert.equal(customer.menuItems[0].proteinGrams,24);assert.equal(customer.menuItems[0].isHot,true);assert.equal(customer.description,'Fresh neighbourhood meals');assert.equal(customer.special,'Roasted Herb Bowl');assert.equal(customer.allergens,'Sesame')
+})
 test('clock expiry, poor fixes, duplicate samples, rotation and release of unused rewards',async()=>{const db=new LocalStore();let now=Date.now();const visitor=new Engine(db,'demo:test','guest',()=>now),merchant=new Engine(db,'demo:test','counter',()=>now)
  const id=await visitor.reserve('ember-1km','walk','r');await visitor.change(id,'start',{});const good={lat:12.9717,lon:77.6412,time:now,accuracy:8}
  await visitor.change(id,'samples',[{...good,accuracy:200}]);await assert.rejects(visitor.change(id,'complete',null),/quota/i)

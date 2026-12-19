@@ -3,7 +3,7 @@ import {feedback,intelligence,pastRoutes} from './roads'
 import {z} from 'zod'
 import {randomUUID} from 'node:crypto'
 import {Engine,Problem,customerView,hash,fail,fixSchema,write} from './engine'
-import {member,publish,redeem,dashboard,venueId,registerRestaurant,restaurantProfiles,updateRestaurant,deleteRestaurant} from './merchant'
+import {member,publish,redeem,dashboard,venueId,registerRestaurant,restaurantProfiles,updateRestaurant,updateRestaurantMenu,deleteRestaurant} from './merchant'
 import {conditions,route} from './providers'
 import {venues,menuForVenue,type VenueRecord} from '../../packages/contracts/catalog'
 import {CloudStore,type Store} from './store'
@@ -84,6 +84,7 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  result=await publish(e,{...current.data,status:'paused',end:Math.max(current.data.start+1,Math.min(current.data.end,e.now()))})
  }
  else if(path==='/merchant/profile'&&method==='POST')result=await updateRestaurant(e,{...input,venue})
+ else if(path==='/merchant/menu'&&method==='POST')result=await updateRestaurantMenu(e,{...input,venue})
  else if(path==='/merchant/profile/delete'&&method==='POST')result=await deleteRestaurant(e,venue)
  else if(path==='/merchant/settings'){const pk=e.key('settings'),row=await db.get(pk,venue),profile=venues.find(v=>v.id===venue)??(await db.get('catalog#venues',venue))?.data;if(method==='GET')result=row?.data??{hours:profile?.hours??'08:00–20:00',access:profile?.stepFree?'Step-free entrance':'Entrance has a step'}
  else if(method==='POST'){const data=z.object({hours:z.string().trim().min(2).max(100),access:z.string().trim().min(2).max(160)}).parse(input);if(!await db.commit([write(pk,venue,row,data)]))fail(409,'BUSY','Settings changed. Reload and retry.');result=data}else fail(405,'METHOD','Unknown method.')}

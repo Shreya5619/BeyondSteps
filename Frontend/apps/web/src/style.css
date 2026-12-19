@@ -974,6 +974,13 @@ label:has(input[type="radio"]:disabled) {
   display: grid;
   gap: 12px;
 }
+.merchantMenuEditor { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--edge); }
+.merchantMenuEditor > h3,.merchantMenuEditor > p { margin: 0; }
+.merchantMenuEditor .menuItem { padding: 16px; }
+.merchantMenuEditor .menuItem > label { display: grid; gap: 6px; }
+.merchantMenuEditor .menuItem textarea { min-height: 72px; }
+.merchantMenuEditor .inlineCheck { padding: 10px; }
+.merchantMenuEditor .actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .menuEditor h2 {
   margin-bottom: 0;
 }

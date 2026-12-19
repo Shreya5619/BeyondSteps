@@ -4,7 +4,7 @@ import {Engine,fail,hash,write} from './engine'
 import {restaurantTypes,initialOffers,venues,type Offer,type VenueRecord} from '../../packages/contracts/catalog'
 import {ownsRestaurantPhoto} from './photos'
 export const venueId=z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,79}$/)
-const menuItemInput=z.object({name:z.string().trim().min(2,'Dish names must contain at least 2 characters.').max(100),description:z.string().trim().max(300).default(''),price:z.number().min(0).max(100000),diet:z.array(z.enum(['Vegan','Vegetarian','Gluten-free'])).max(3),allergens:z.string().trim().max(300).default('')})
+const menuItemInput=z.object({id:z.string().min(1).max(100).optional(),name:z.string().trim().min(2,'Dish names must contain at least 2 characters.').max(100),description:z.string().trim().max(300).default(''),price:z.number().min(0).max(100000),diet:z.array(z.enum(['Vegan','Vegetarian','Gluten-free'])).max(3),allergens:z.string().trim().max(300).default(''),calories:z.number().positive().max(5000).optional(),proteinGrams:z.number().min(0).max(500).optional(),isHot:z.boolean().optional()})
 const restaurantInput=z.object({food:z.enum(restaurantTypes).default('Restaurant'),name:z.string().trim().min(2).max(100),description:z.string().trim().max(500).default(''),area:z.string().trim().min(2).max(80),address:z.string().trim().min(4).max(200),hours:z.string().trim().min(2).max(100),lat:z.number().min(-90).max(90),lon:z.number().min(-180).max(180),stepFree:z.boolean(),demoPhoto:z.string().max(180000).regex(/^data:image\/webp;base64,UklGR[A-Za-z0-9+/]+=*$/).optional(),imageKey:z.string().min(1).max(200).optional(),menuItems:z.array(menuItemInput).min(1).max(40)})
 const restaurantUpdate=z.object({venue:venueId, name:z.string().trim().min(2).max(100),description:z.string().trim().max(500),area:z.string().trim().min(2).max(80),address:z.string().trim().min(4).max(200),hours:z.string().trim().min(2).max(100),lat:z.number().min(-90).max(90),lon:z.number().min(-180).max(180),stepFree:z.boolean(),food:z.enum(restaurantTypes),imageKey:z.string().min(1).max(200).optional()})
 export const campaign=z.object({id:z.string().max(80).optional(),venue:venueId,title:z.string().trim().min(2).max(100),deal:z.string().trim().min(1).max(40),terms:z.string().trim().min(4).max(500),capacity:z.number().int().min(1).max(10000),targetKm:z.number().int().min(1).max(4).default(1),validityDays:z.number().int().min(1).max(365).default(7),start:z.number().int().nonnegative(),end:z.number().int().positive(),status:z.enum(['active','paused','draft'])}).refine(v=>v.end>v.start,'End must follow the start.')
@@ -37,6 +37,16 @@ export async function updateRestaurant(e:Engine,input:unknown){
  const row=await e.db.get('catalog#venues',v.venue);if(!row)fail(404,'VENUE_NOT_FOUND','Unknown restaurant.')
  const old=row.data as VenueRecord;const profile={...old,name:v.name,description:v.description,area:v.area,address:v.address,hours:v.hours,lat:v.lat,lon:v.lon,stepFree:v.stepFree,food:v.food,...(v.imageKey?{imageKey:v.imageKey}: {})};
  if(!await e.db.commit([write('catalog#venues',v.venue,row,profile)]))fail(409,'BUSY','Restaurant changed. Reload and try again.')
+ return profile
+}
+export async function updateRestaurantMenu(e:Engine,input:unknown){
+ const v=z.object({venue:venueId,menuItems:z.array(menuItemInput).min(1,'A restaurant menu must include at least one dish.').max(40)}).parse(input)
+ await member(e,v.venue);if(venues.some(x=>x.id===v.venue))fail(422,'BUILT_IN_VENUE','Built-in restaurant menus cannot be edited.')
+ const row=await e.db.get('catalog#venues',v.venue);if(!row)fail(404,'VENUE_NOT_FOUND','Unknown restaurant.')
+ const menuItems=v.menuItems.map(item=>({...item,id:item.id??randomUUID()})),diet=[...new Set(menuItems.flatMap(item=>item.diet))]
+ const allergens=[...new Set(menuItems.flatMap(item=>item.allergens.split(',').map(a=>a.trim()).filter(Boolean)))].join(', ')||'Ask restaurant staff'
+ const profile={...row.data as VenueRecord,menuItems,special:menuItems[0].name,diet,allergens}
+ if(!await e.db.commit([write('catalog#venues',v.venue,row,profile)]))fail(409,'BUSY','Menu changed. Reload and try again.')
  return profile
 }
 export async function deleteRestaurant(e:Engine,venue:string){
