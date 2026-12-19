@@ -57,7 +57,7 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  else if(method==='POST'&&action==='delete')result=await e.deleteCoupon(id)
  else if(method==='POST'&&action==='feedback')result=await feedback(e,id,input,true)
  else if(method==='POST'&&action==='token')result=await e.token(id)
- else if(method==='POST'&&['start','simulate'].includes(action))result=customerView(await e.change(id,action,input))
+ else if(method==='POST'&&['start','simulate','navigation'].includes(action))result=customerView(await e.change(id,action,input))
  else if(method==='POST'&&action==='preorder')result=customerView(await e.preorder(id,z.array(z.object({id:z.string().max(100),quantity:z.number().int().min(1).max(20)})).max(20).parse(input.items)))
  else if(method==='POST'&&action)result=customerView(await e.change(id,action,action==='samples'?input.samples:action==='sharing'?input.share:input.mode))
  else fail(404,'NOT_FOUND','Unknown journey action.')}

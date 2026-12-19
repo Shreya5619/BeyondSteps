@@ -26,6 +26,7 @@ export async function feedback(e:Engine,id:string,input:unknown,allowUnvisitedSe
   const signal=data.issue||data.danger?-1:Math.max(-1,sum/Math.max(1,total)-(data.potholes?0.7:0))
   return e.atomic(async()=>{
     const row=await e.owned(id),j=row.data,at=e.now()
+    if(!['active','used','available'].includes(j.state))fail(409,'UNVERIFIED_WALK','Road feedback requires an active or completed walking session.')
     if(!['active','used'].includes(j.state)||j.state==='used'&&j.reviewed)fail(409,'REVIEW','Feedback is available during the walk or after redemption.')
     const keys=Object.keys(j.areas??{})
     if(data.section!==undefined&&!keys[data.section])fail(422,'SECTION','Unknown walking section.')
@@ -137,7 +138,7 @@ export async function pastRoutes(e:Engine){
     receivedFixes:j.walkSession.receivedFixes,acceptedFixes:j.walkSession.acceptedFixes,
     discardedFixes:j.walkSession.discardedFixes,implausibleFixes:j.walkSession.implausibleFixes,
     highSpeedFixes:j.walkSession.highSpeedFixes,accurateFixes:j.walkSession.accurateFixes,
-    maxGapSeconds:j.walkSession.maxGapSeconds,averageSpeedKmh:j.walkSession.averageSpeedKmh,
+    maxGapSeconds:j.walkSession.maxGapSeconds,averageSpeedKmh:j.walkSession.averageSpeedKmh,averageMovingSpeedKmh:j.walkSession.averageMovingSpeedKmh,medianSpeedKmh:j.walkSession.medianSpeedKmh,maxRawSpeedKmh:j.walkSession.maxRawSpeedKmh,maxSustainedSpeedKmh:j.walkSession.maxSustainedSpeedKmh,p95SpeedKmh:j.walkSession.p95SpeedKmh,
     track:j.walkSession.track??[]
    }:null,plannedRoute:j.plannedRoute??null
   }}))

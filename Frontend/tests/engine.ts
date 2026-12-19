@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {Engine,journeyValidityMinutes} from '../services/api/engine'
+import {Engine,journeyValidityMinutes,classifyVerification,verificationConfig} from '../services/api/engine'
 import {LocalStore} from '../services/api/store'
 test('one final slot, idempotent retries and exactly-once stock release',async()=>{
  const db=new LocalStore();let now=Date.now();const a=new Engine(db,'test','ada',()=>now),b=new Engine(db,'test','ben',()=>now)
@@ -27,4 +27,51 @@ test('coupon validity snapshots, ETA window, cancellation retry and arrival rede
  await e.release(id,'cancelled');assert.equal((await e.raw(id)).data.state,'reserved')
  now+=1000;await e.change(id,'retry',{});await e.change(id,'simulate',{})
  const arrived=(await e.raw(id)).data;assert.equal(arrived.redemptionExpiresAt,now+60*60000);assert.equal(arrived.expires,arrived.redemptionExpiresAt)
+})
+test('verification uses filtered walking distance, ignores route adherence and blocks unsupported reward claims',async()=>{
+ let now=Date.UTC(2026,0,1),e=new Engine(new LocalStore(),'demo:verify','walker',()=>now),id=await e.reserve('ember-1km','walk','verify')
+ await e.change(id,'start',{plannedDistance:1200,plannedRoute:[[77.63,12.97],[77.64,12.971]],estimatedWalkingMinutes:20})
+ const base={lat:12.9717,lon:77.6412,accuracy:5,time:now};await e.change(id,'samples',[base])
+ let p={...base,lon:77.6414,time:now+60000};now=p.time;await e.change(id,'samples',[p])
+ let j=(await e.raw(id)).data;assert.ok((j.rawDistance??0)>=(j.filteredDistance??0));assert.equal(j.distance,j.verifiedDistance);assert.ok((j.distanceLeft??0)>0)
+ await assert.rejects(e.change(id,'complete',{}),/distance/i)
+ await e.change(id,'simulate',{});j=(await e.raw(id)).data;assert.equal(j.verification.status,'Needs additional verification');assert.equal(j.state,'available');assert.equal(j.verification.simulated,true)
+ assert.ok((await e.token(id)).token)
+})
+test('route versions are attached as navigation diagnostics; repeated points add no distance',async()=>{
+ let now=Date.UTC(2026,0,1),e=new Engine(new LocalStore(),'demo:route-version','walker',()=>now),id=await e.reserve('ember-1km','walk','version')
+ await e.change(id,'start',{plannedRoute:[[77.63,12.97],[77.64,12.971]],plannedDistance:1000});let j=(await e.raw(id)).data
+ const fix={lat:12.97,lon:77.63,accuracy:8,time:now};await e.change(id,'samples',[fix]);const oldVersion=j.routeVersion;now+=60000;await e.change(id,'navigation',{plannedRoute:[[77.63,12.97],[77.65,12.975]],plannedDistance:900});j=(await e.raw(id)).data
+ assert.equal(j.routeVersion,oldVersion!+1);assert.equal(j.routeVersions?.length,2);now+=60000;await e.change(id,'samples',[{...fix,lon:77.6302,time:now}]);j=(await e.raw(id)).data
+ assert.equal(j.walkSession?.track?.at(-1)?.routeVersion,j.routeVersion);assert.equal(j.verifiedDistance,j.distance)
+})
+test('verification decision matrix accepts varied walking pace and route choices but requires distance and arrival',()=>{
+ const good={speed:.95,gps:.95,continuity:.95,movement:.95,distance:1,destination:true,samples:24,coverage:.8,sustainedVehicleIntervals:0}
+ for(const pace of [.72,1])assert.equal(classifyVerification({...good,speed:pace}).status,'Verified')
+ const alternateRouteA=classifyVerification(good),alternateRouteB=classifyVerification(good)
+ assert.equal(alternateRouteA.score,alternateRouteB.score);assert.equal(alternateRouteA.status,'Verified')
+ assert.equal(classifyVerification({...good,destination:false}).status,'Not verified')
+ assert.equal(classifyVerification({...good,distance:.7}).status,'Not verified')
+ assert.equal(classifyVerification({...good,continuity:.5,coverage:.1}).status,'Not verified')
+ assert.equal(classifyVerification({...good,movement:.1,sustainedVehicleIntervals:4}).status,'Not verified')
+ assert.equal(classifyVerification({...good,movement:.8,sustainedVehicleIntervals:0}).status,'Verified') // an isolated spike is not a sustained-speed failure
+ assert.equal(verificationConfig.weights.speed,.30)
+})
+test('confidence bands and score breakdown use configured five-signal weights',()=>{
+ const classify=(v:number)=>classifyVerification({speed:v,gps:v,continuity:v,movement:v,distance:v,destination:true,samples:12,coverage:.8,sustainedVehicleIntervals:0})
+ assert.equal(classify(.85).status,'Verified');assert.equal(classify(.7).status,'Needs additional verification');assert.equal(classify(.4).status,'Not verified')
+ assert.deepEqual(classify(1).breakdown.map(x=>x.label),['Speed consistency','GPS accuracy and quality','Tracking continuity','Movement plausibility','Distance and duration consistency'])
+})
+test('GPS validation excludes duplicates, spikes, breaks and stationary drift from walking credit',async()=>{
+ let now=Date.UTC(2026,0,1),e=new Engine(new LocalStore(),'demo:gps-quality','walker',()=>now),id=await e.reserve('ember-1km','walk','gps')
+ await e.change(id,'start',{});const first={lat:12.97,lon:77.63,accuracy:8,time:now};await e.change(id,'samples',[first]);
+ await assert.rejects(e.change(id,'samples',[first]));now+=60000;await e.change(id,'samples',[{...first,lon:77.63001,time:now}]);let j=(await e.raw(id)).data;assert.equal(j.verifiedDistance??0,0);assert.ok((j.walkSession?.stationaryDriftM??0)>0)
+ now+=60000;await e.change(id,'samples',[{...first,lon:77.631,time:now}]);j=(await e.raw(id)).data;assert.ok((j.verifiedDistance??0)>0)
+ now+=240000;await e.change(id,'samples',[{...first,lon:77.633,time:now}]);j=(await e.raw(id)).data;assert.equal(j.verifiedDistance,(j.walkSession?.track??[]).reduce((sum,p)=>sum+(p.creditedM??0),0));assert.ok((j.walkSession?.maxGapSeconds??0)>=240)
+})
+test('sustained fast travel is detected in sequence while isolated raw spikes are only recorded',async()=>{
+ let now=Date.UTC(2026,0,1),e=new Engine(new LocalStore(),'demo:speed','walker',()=>now),id=await e.reserve('ember-1km','walk','speed')
+ await e.change(id,'start',{});const start={lat:12.97,lon:77.63,accuracy:5,time:now};await e.change(id,'samples',[start]);
+ now+=1000;await e.change(id,'samples',[{...start,lon:77.63003,time:now}]);let j=(await e.raw(id)).data;assert.equal(j.walkSession?.sustainedVehicleIntervals??0,0)
+ for(let i=1;i<=4;i++){now+=1000;await e.change(id,'samples',[{...start,lon:77.63003+i*.0001,time:now}])}j=(await e.raw(id)).data;assert.ok((j.walkSession?.sustainedVehicleIntervals??0)>0);assert.ok((j.walkSession?.maxRawSpeedKmh??0)>verificationConfig.maxSustainedSpeedKmh)
 })

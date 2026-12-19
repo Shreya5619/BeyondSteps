@@ -118,6 +118,7 @@ function Redeem({ venue }: { venue: string }) {
           <h3>
             {preview.deal} · {preview.title}
           </h3>
+          {preview.demo && <p className="demoJourneyNotice"><strong>DEMO COUPON</strong> · This journey was completed in the BeyondSteps prototype.</p>}
           <p>{preview.terms}</p>
           <button
             className="warm"
@@ -141,6 +142,7 @@ function Redeem({ venue }: { venue: string }) {
           <h3>Coupon redeemed successfully.</h3>
           <p>That walk powered a healthier, happier choice. Great job getting there on foot!</p>
           <small>{redeemed.title} · {redeemed.deal} applied</small>
+          {redeemed.demo && <p><strong>DEMO COUPON</strong> · Prototype redemption recorded.</p>}
         </div>
       )}
       <Notice message={a.error} />

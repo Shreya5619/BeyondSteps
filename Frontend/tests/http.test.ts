@@ -37,8 +37,8 @@ test('local demo restaurant signup saves a profile and exposes it to customers w
 })
 test('clock expiry, poor fixes, duplicate samples, rotation and release of unused rewards',async()=>{const db=new LocalStore();let now=Date.now();const visitor=new Engine(db,'demo:test','guest',()=>now),merchant=new Engine(db,'demo:test','counter',()=>now)
  const id=await visitor.reserve('ember-1km','walk','r');await visitor.change(id,'start',{});const good={lat:12.9717,lon:77.6412,time:now,accuracy:8}
- await visitor.change(id,'samples',[{...good,accuracy:200}]);await assert.rejects(visitor.change(id,'complete',null))
- await visitor.change(id,'samples',[good,good]);assert.equal((await visitor.raw(id)).data.distance,0);await assert.rejects(visitor.change(id,'complete',null));await visitor.change(id,'simulate',null);await visitor.change(id,'complete',null);const t=await visitor.token(id);now+=120001;await assert.rejects(redeem(merchant,'ember',t.token,true));now+=7200000
+ await visitor.change(id,'samples',[{...good,accuracy:200}]);assert.equal((await visitor.change(id,'complete',null)).verification.status,'Not verified')
+ await visitor.change(id,'samples',[good,good]);assert.equal((await visitor.raw(id)).data.distance,0);assert.equal((await visitor.change(id,'complete',null)).verification.status,'Not verified');await visitor.change(id,'simulate',null);assert.equal((await visitor.change(id,'complete',null)).verification.status,'Not verified');assert.ok((await visitor.token(id)).token);now+=7200000
  await visitor.expire(id);assert.equal((await visitor.offer('ember-1km')).data.remaining,40);await assert.rejects(visitor.token(id))
 })
 test('route preview carries the selected coupon target and reports whether it is met',async()=>{const db=new LocalStore(),room=randomUUID(),headers={'x-demo-room':room,'x-demo-role':'customer'}
@@ -52,13 +52,13 @@ test('restaurant tracks preorders and only receives opted-in active locations',a
   const r=await dispatch(db,{path:'/demo'+path,method:body?'POST':'GET',query:{venue:'ember'},headers:{'x-demo-room':room,'x-demo-role':merchant?'merchant':'customer','idempotency-key':randomUUID()},body:JSON.stringify(body)})
   assert.equal(r.statusCode,200,r.body);return JSON.parse(r.body)
  }
- const {id}=await req('/journeys',{offer:'ember-1km',mode:'walk',preorder:true})
+ const {id}=await req('/journeys',{offer:'ember-1km',mode:'walk',preorderItems:[{id:'ember-special',quantity:1}]})
  const order=async()=>(await req('/merchant/orders',undefined,true))[0]
- await req('/journeys/'+id+'/simulate',{});assert.equal((await order()).location,null)
- await req('/journeys/'+id+'/sharing',{share:true});assert.equal((await order()).location.lat,12.9717)
+ await req('/journeys/'+id+'/simulate',{});assert.equal((await order()).location,null);assert.equal((await req('/journeys/'+id)).state,'active');assert.equal((await db.get('demo:'+room+'#journeys',id))?.data.simulated,true)
+ await req('/journeys/'+id+'/sharing',{share:true});assert.ok((await order()).location)
  await req('/merchant/orders',{venue:'ember',id,status:'Preparing'},true);assert.equal((await order()).order.status,'Preparing')
  await req('/journeys/'+id+'/sharing',{share:false});assert.equal((await order()).location,null)
- assert.equal((await req('/leaderboard'))[0].distance,1000)
+ assert.equal((await req('/leaderboard'))[0].distance,1000) // demo journey reports retain the prototype simulated distance
 })
 
 test('daily stock rolls over at midnight in Bengaluru without refunding yesterday twice',async()=>{

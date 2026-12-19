@@ -58,7 +58,7 @@ export async function redeem(e:Engine,venue:string,token:string,confirm:boolean)
  if(j.venue!==venue)fail(403,'WRONG_VENUE','This coupon belongs to a different venue.')
  if(j.state==='used')fail(409,'ALREADY_REDEEMED','This coupon has already been redeemed.')
  if(j.state!=='available'||j.hash!==h||!j.tokenEnd||j.tokenEnd<=e.now()||j.expires<=e.now())fail(409,'TOKEN_EXPIRED','Coupon expired or replaced. Ask for a refreshed code.')
- const preview={title:j.title,deal:j.deal,terms:j.terms,mode:j.mode,redeemed:confirm}
+ const preview={title:j.title,deal:j.deal,terms:j.terms,mode:j.mode,simulated:!!j.simulated,demo:space.startsWith('demo:')||e.space.startsWith('demo:'),redeemed:confirm}
  if(!confirm)return [preview,[]]
  const lock=await e.db.get(owner.key('locks#'+j.user),j.offer),due=await e.db.get('due',space+'|'+j.id)
  const changes=[write(owner.key('journeys'),j.id,r,{...j,state:'used',redeemedAt:e.now(),last:undefined}),write(e.key('redemptions#'+venue),j.id,undefined,{offer:j.offer,at:e.now(),by:e.user})]

@@ -6,8 +6,18 @@ export class Problem extends Error {constructor(public status:number,public code
 export function fail(status:number,code:string,message:string):never {throw new Problem(status,code,message)}
 export type OrderItem={id:string,name:string,price:number,quantity:number}
 export type VerificationStatus='Verified'|'Needs additional verification'|'Not verified'
-export type Journey={id:string,user:string,offer:string,venue:string,title:string,deal:string,terms:string,targetKm:number,mode:'walk'|'counter',state:'reserved'|'active'|'available'|'used'|'cancelled'|'expired',created:number,purchaseExpiresAt?:number,startedAt?:number,estimatedWalkingMinutes?:number,journeyExpiresAt?:number,arrivalAt?:number,redemptionExpiresAt?:number,completedAt?:number,redeemedAt?:number,expires:number,end:number,distance:number,distanceLeft?:number,routeVerified?:boolean,simulated?:boolean,plannedRoute?:number[][],plannedDistance?:number,walkSession?:{startedAt:number,endedAt?:number,receivedFixes:number,acceptedFixes:number,discardedFixes:number,implausibleFixes:number,highSpeedFixes:number,accurateFixes:number,accuracyTotal:number,maxGapSeconds:number,routeChecks:number,routeAdherentFixes:number,averageSpeedKmh?:number,track?:{lat:number,lon:number,time:number,accuracy:number,speedKmh:number|null,adherent:boolean|null}[]},verification?:{status:VerificationStatus,score:number,assessedAt:number,destinationDistanceM:number|null,signals:{routeAdherence:number|null,distanceConsistency:number|null,destinationProximity:number,sessionIntegrity:number},sampleCount:number,simulated:boolean},areas?:Record<string,number>,areaPoints?:Record<string,{lat:number,lon:number,distance:number}>,reviewed?:boolean,speedFlag?:boolean,draft?:OrderItem[],order?:{items:OrderItem[],status:"Placed"|"Preparing"|"Ready"|"Collected"},share?:boolean,inventoryDay?:string,last?:Fix,hash?:string,tokenEnd?:number}
+export type Journey={id:string,user:string,offer:string,venue:string,title:string,deal:string,terms:string,targetKm:number,mode:'walk'|'counter',state:'reserved'|'active'|'available'|'used'|'cancelled'|'expired',created:number,purchaseExpiresAt?:number,startedAt?:number,estimatedWalkingMinutes?:number,journeyExpiresAt?:number,arrivalAt?:number,redemptionExpiresAt?:number,completedAt?:number,redeemedAt?:number,expires:number,end:number,distance:number,rawDistance?:number,filteredDistance?:number,verifiedDistance?:number,distanceLeft?:number,routeVersion?:number,routeVersions?:{version:number,route:number[][],startedAt:number}[],routeVerified?:boolean,simulated?:boolean,plannedRoute?:number[][],plannedDistance?:number,walkSession?:{startedAt:number,endedAt?:number,receivedFixes:number,acceptedFixes:number,discardedFixes:number,implausibleFixes:number,highSpeedFixes:number,accurateFixes:number,accuracyTotal:number,maxGapSeconds:number,routeChecks:number,routeAdherentFixes:number,movingSeconds?:number,movingSpeeds?:number[],speedSamples?:number[],highSpeedStreak?:number,sustainedVehicleIntervals?:number,maxSustainedSpeedKmh?:number,stationaryDriftM?:number,coveredSeconds?:number,coverageStart?:number,coverageEnd?:number,averageSpeedKmh?:number,averageMovingSpeedKmh?:number,medianSpeedKmh?:number,maxRawSpeedKmh?:number,p95SpeedKmh?:number,track?:{lat:number,lon:number,time:number,accuracy:number,speedKmh:number|null,adherent:boolean|null,routeVersion?:number,creditedM?:number}[]},verification?:any,areas?:Record<string,number>,areaPoints?:Record<string,{lat:number,lon:number,distance:number}>,reviewed?:boolean,speedFlag?:boolean,draft?:OrderItem[],order?:{items:OrderItem[],status:"Placed"|"Preparing"|"Ready"|"Collected"},share?:boolean,inventoryDay?:string,last?:Fix,hash?:string,tokenEnd?:number}
 export const journeyValidityMinutes=(estimatedWalkingMinutes:number)=>Math.max(60,estimatedWalkingMinutes*2+30)
+export const verificationConfig={weights:{speed:.30,gps:.25,continuity:.20,movement:.15,distance:.10},verified:80,review:60,maxWalkingSpeedKmh:8,maxSustainedSpeedKmh:12,sustainedIntervals:3,maxGapSeconds:180,destinationBaseRadiusM:35,destinationAccuracyFactor:1.5}
+export function classifyVerification(input:{speed:number,gps:number,continuity:number,movement:number,distance:number,distanceComplete?:boolean,destination:boolean,samples:number,coverage:number,sustainedVehicleIntervals:number}){
+ const w=verificationConfig.weights,score=Math.round(100*(input.speed*w.speed+input.gps*w.gps+input.continuity*w.continuity+input.movement*w.movement+input.distance*w.distance)),findings:string[]=[]
+ if(input.distanceComplete===false||input.distance<1)findings.push('Required verified walking distance was not reached.')
+ if(!input.destination)findings.push('A reliable GPS fix inside the restaurant arrival area is required.')
+ if(input.samples<4)findings.push('More reliable GPS samples are needed to verify this walk.')
+ if(input.coverage<.25)findings.push('GPS coverage is too sparse to confirm the recorded movement.')
+ if(input.sustainedVehicleIntervals>=3)findings.push('Several consecutive GPS intervals suggest sustained vehicle speed.')
+ return {score,status:findings.length?'Not verified':score>=verificationConfig.verified?'Verified':score>=verificationConfig.review?'Needs additional verification':'Not verified',findings,breakdown:[{label:'Speed consistency',points:Math.round(input.speed*100*w.speed),max:w.speed*100},{label:'GPS accuracy and quality',points:Math.round(input.gps*100*w.gps),max:w.gps*100},{label:'Tracking continuity',points:Math.round(input.continuity*100*w.continuity),max:w.continuity*100},{label:'Movement plausibility',points:Math.round(input.movement*100*w.movement),max:w.movement*100},{label:'Distance and duration consistency',points:Math.round(input.distance*100*w.distance),max:w.distance*100}]}
+}
 export const fixSchema=z.object({lat:z.number().min(-90).max(90),lon:z.number().min(-180).max(180),accuracy:z.number().positive().max(10000),time:z.number().int().positive(),speed:z.number().nonnegative().optional()})
 const plannedSchema=z.object({plannedRoute:z.array(z.tuple([z.number().min(-180).max(180),z.number().min(-90).max(90)])).min(2).max(200).optional(),plannedDistance:z.number().positive().max(100000).optional()}).optional()
 export const hash=(s:string)=>createHash('sha256').update(s).digest('hex')
@@ -101,78 +111,90 @@ export class Engine{
    else if(action==='erase'){delete j.last;delete j.areas;j.distance=0}
    else{
     if(j.expires<=now||!['reserved','active'].includes(j.state))fail(409,'JOURNEY_CLOSED','This journey is no longer active.')
-    if(action==='samples'&&j.simulated)fail(409,'SIMULATED','GPS tracking is paused for this simulated walk.')
+    else if(action==='simulate'&&j.mode==='walk'){const plan=plannedSchema.parse(input??{}),v=await this.venue(j.venue);if(!v)fail(404,'VENUE_NOT_FOUND','This journey belongs to an unavailable restaurant.');j.state='active';if(!j.startedAt){j.startedAt=now;j.estimatedWalkingMinutes=Math.max(1,Math.ceil((plan?.plannedDistance??j.targetKm*1000)/80));j.journeyExpiresAt=now+journeyValidityMinutes(j.estimatedWalkingMinutes)*60000;j.expires=j.journeyExpiresAt}j.plannedRoute=plan?.plannedRoute;j.plannedDistance=plan?.plannedDistance;j.walkSession??={startedAt:now,receivedFixes:0,acceptedFixes:0,discardedFixes:0,implausibleFixes:0,highSpeedFixes:0,accurateFixes:0,accuracyTotal:0,maxGapSeconds:0,routeChecks:0,routeAdherentFixes:0};j.distance=Math.max(j.distance,j.targetKm*1000);j.distanceLeft=0;j.routeVerified=true;j.simulated=true;j.last={lat:v.lat,lon:v.lon,time:now,accuracy:8}}
    if(action==='start'){
      const plan=z.object({plannedRoute:plannedSchema.unwrap().shape.plannedRoute,plannedDistance:plannedSchema.unwrap().shape.plannedDistance,estimatedWalkingMinutes:z.number().min(1).max(600).optional()}).parse(input??{})
      j.state='active'
      if(!j.startedAt){j.startedAt=now;j.estimatedWalkingMinutes=plan.estimatedWalkingMinutes??Math.max(1,Math.ceil((plan.plannedDistance??j.targetKm*1000)/80));j.journeyExpiresAt=now+journeyValidityMinutes(j.estimatedWalkingMinutes)*60000;j.expires=j.journeyExpiresAt}
      j.plannedRoute=plan?.plannedRoute
      j.plannedDistance=plan?.plannedDistance
+     if(plan?.plannedRoute?.length){j.routeVersion=(j.routeVersion??0)+1;j.routeVersions=[...(j.routeVersions??[]),{version:j.routeVersion,route:plan.plannedRoute,startedAt:now}].slice(-32)}
      j.walkSession??={startedAt:now,receivedFixes:0,acceptedFixes:0,discardedFixes:0,implausibleFixes:0,highSpeedFixes:0,accurateFixes:0,accuracyTotal:0,maxGapSeconds:0,routeChecks:0,routeAdherentFixes:0}
      if(j.draft?.length){j.order={items:j.draft,status:'Placed'};delete j.draft}
     }
-    else if(action==='simulate'&&j.mode==='walk'){const plan=plannedSchema.parse(input??{}),v=await this.venue(j.venue);if(!v)fail(404,'VENUE_NOT_FOUND','This journey belongs to an unavailable restaurant.');j.state='active';if(!j.startedAt){j.startedAt=now;j.estimatedWalkingMinutes=Math.max(1,Math.ceil((plan?.plannedDistance??j.targetKm*1000)/80));j.journeyExpiresAt=now+journeyValidityMinutes(j.estimatedWalkingMinutes)*60000;j.expires=j.journeyExpiresAt}j.plannedRoute=plan?.plannedRoute;j.plannedDistance=plan?.plannedDistance;j.walkSession??={startedAt:now,receivedFixes:0,acceptedFixes:0,discardedFixes:0,implausibleFixes:0,highSpeedFixes:0,accurateFixes:0,accuracyTotal:0,maxGapSeconds:0,routeChecks:0,routeAdherentFixes:0};j.distance=Math.max(j.distance,j.targetKm*1000);j.distanceLeft=0;j.routeVerified=true;j.simulated=true;j.last={lat:v.lat,lon:v.lon,time:now,accuracy:8}}
+    else if(action==='navigation'){
+     if(j.state!=='active'||j.mode!=='walk')fail(409,'START_REQUIRED','Start location recording before updating navigation.')
+     const plan=plannedSchema.parse(input??{});if(!plan?.plannedRoute?.length)fail(422,'ROUTE_REQUIRED','A navigation route is required.')
+     j.plannedRoute=plan.plannedRoute;j.plannedDistance=plan.plannedDistance;j.routeVersion=(j.routeVersion??0)+1
+     j.routeVersions=[...(j.routeVersions??[]),{version:j.routeVersion,route:plan.plannedRoute,startedAt:now}].slice(-32)
+    }
+    else if(action==='simulate'&&j.mode==='walk'){const plan=plannedSchema.parse(input??{}),v=await this.venue(j.venue);if(!v)fail(404,'VENUE_NOT_FOUND','This journey belongs to an unavailable restaurant.');j.state='active';if(!j.startedAt){j.startedAt=now;j.estimatedWalkingMinutes=Math.max(1,Math.ceil((plan?.plannedDistance??j.targetKm*1000)/80));j.journeyExpiresAt=now+journeyValidityMinutes(j.estimatedWalkingMinutes)*60000;j.expires=j.journeyExpiresAt}j.plannedRoute=plan?.plannedRoute;j.plannedDistance=plan?.plannedDistance;j.walkSession??={startedAt:now,receivedFixes:0,acceptedFixes:0,discardedFixes:0,implausibleFixes:0,highSpeedFixes:0,accurateFixes:0,accuracyTotal:0,maxGapSeconds:0,routeChecks:0,routeAdherentFixes:0};j.simulated=true;j.last={lat:v.lat,lon:v.lon,time:now,accuracy:8}}
     else if(action==='samples'){
      if(j.state!=='active'||j.mode!=='walk')fail(409,'START_REQUIRED','Start location recording first.')
      const session=j.walkSession??={startedAt:j.startedAt??now,receivedFixes:0,acceptedFixes:0,discardedFixes:0,implausibleFixes:0,highSpeedFixes:0,accurateFixes:0,accuracyTotal:0,maxGapSeconds:0,routeChecks:0,routeAdherentFixes:0}
      const samples=z.array(fixSchema).min(1).max(24).parse(input);console.log('[GPS] batch received',JSON.stringify({journey:j.id,count:samples.length}));
      for(const f of samples.slice().sort((a,b)=>a.time-b.time)){
-      if(j.last&&f.time<=j.last.time)continue
       session.receivedFixes++
-      if(f.time<Math.max(j.startedAt??now-120000,now-7200000)||f.time>now+5000||f.accuracy>100){session.discardedFixes++;continue}
-      if((f.speed??0)>4){j.speedFlag=true;session.highSpeedFixes++}
-      if(j.last){const dt=(f.time-j.last.time)/1000,d=metres(f,j.last);if(dt<=0||d>dt*4+Math.max(f.accuracy,j.last.accuracy)){session.implausibleFixes++;continue}session.maxGapSeconds=Math.max(session.maxGapSeconds,dt);if(d>Math.max(5,f.accuracy/2))j.distance+=d}
+      if(f.time<Math.max(j.startedAt??now-120000,now-7200000)||f.time>now+5000||f.accuracy>100||f.accuracy<=0){session.discardedFixes++;continue}
+      if(j.last&&f.time<=j.last.time){session.discardedFixes++;continue}
+      let credited=0,raw=0,speed:number|null=null
+      if(j.last){const dt=(f.time-j.last.time)/1000,d=metres(f,j.last),uncertainty=Math.hypot(f.accuracy,j.last.accuracy),plausible=d<=dt*5+uncertainty*2
+       if(dt<=0||!plausible){session.implausibleFixes++;session.discardedFixes++;continue}
+       session.maxGapSeconds=Math.max(session.maxGapSeconds,dt);session.coveredSeconds=(session.coveredSeconds??0)+Math.min(dt,60);session.coverageStart??=j.last.time;session.coverageEnd=f.time
+       raw=d;speed=dt?d/dt*3.6:null; j.rawDistance=(j.rawDistance??j.distance)+raw
+       if(speed!==null){session.maxRawSpeedKmh=Math.max(session.maxRawSpeedKmh??0,speed);session.speedSamples??=[];session.speedSamples.push(speed);if(session.speedSamples.length>2048)session.speedSamples.shift();session.highSpeedStreak=speed>verificationConfig.maxSustainedSpeedKmh?(session.highSpeedStreak??0)+1:0;if(session.highSpeedStreak>=verificationConfig.sustainedIntervals){session.sustainedVehicleIntervals=(session.sustainedVehicleIntervals??0)+1;session.maxSustainedSpeedKmh=Math.max(session.maxSustainedSpeedKmh??0,speed)}}
+       const noise=Math.max(4,Math.min(30,uncertainty*.45));
+       if(dt>verificationConfig.maxGapSeconds){session.discardedFixes++;credited=0}
+       else if(d>noise){credited=Math.max(0,d-noise);if(speed!==null&&speed<=verificationConfig.maxWalkingSpeedKmh){j.filteredDistance=(j.filteredDistance??0)+credited;j.verifiedDistance=(j.verifiedDistance??j.distance)+credited;j.distance=j.verifiedDistance;session.movingSeconds=(session.movingSeconds??0)+dt;session.movingSpeeds??=[];session.movingSpeeds.push(speed);if(session.movingSpeeds.length>2048)session.movingSpeeds.shift()}else if(speed!==null&&speed>verificationConfig.maxWalkingSpeedKmh)session.highSpeedFixes++}else session.stationaryDriftM=(session.stationaryDriftM??0)+d
+      }
       session.acceptedFixes++;session.accuracyTotal+=f.accuracy;if(f.accuracy<=35)session.accurateFixes++
       let adherent:boolean|null=null
-      if(j.plannedRoute?.length){session.routeChecks++;adherent=distanceToPlannedRoute(f,j.plannedRoute)<=120;if(adherent)session.routeAdherentFixes++}
-      const previousTrack=session.track?.at(-1),segmentSeconds=previousTrack?(f.time-previousTrack.time)/1000:0,segmentSpeed=previousTrack&&segmentSeconds>0?metres(f,previousTrack)/segmentSeconds*3.6:null
+      const sampleRoute=(j.routeVersions??[]).find(version=>version.version===j.routeVersion)?.route??j.plannedRoute
+      if(sampleRoute?.length){session.routeChecks++;adherent=distanceToPlannedRoute(f,sampleRoute)<=120;if(adherent)session.routeAdherentFixes++}
+      const segmentSpeed=speed
       if(!session.track)session.track=[]
-      if(session.track.length<1440)session.track.push({lat:f.lat,lon:f.lon,time:f.time,accuracy:f.accuracy,speedKmh:segmentSpeed===null?null:Math.round(segmentSpeed*10)/10,adherent})
-      j.last=f;j.distanceLeft=Math.max(0,j.targetKm*1000-j.distance);j.routeVerified=true;j.speedFlag=(f.speed??0)>4
+      if(session.track.length<1440)session.track.push({lat:f.lat,lon:f.lon,time:f.time,accuracy:f.accuracy,speedKmh:segmentSpeed===null?null:Math.round(segmentSpeed*10)/10,adherent,routeVersion:j.routeVersion,creditedM:credited})
+      j.last=f;j.distanceLeft=Math.max(0,j.targetKm*1000-(j.verifiedDistance??j.distance));j.routeVerified=true;j.speedFlag=session.highSpeedFixes>=3
       const areas=j.areas??={}
       if(f.accuracy<=35&&Object.keys(areas).length<96){const cell=areaKey(f.lat,f.lon);areas[cell]??=j.distance;(j.areaPoints??={})[cell]??={lat:f.lat,lon:f.lon,distance:j.distance}}
      }
+     const versions=j.routeVersions??[];if(j.plannedRoute?.length&&(!versions.length||versions.at(-1)?.version!==j.routeVersion)){j.routeVersion=(j.routeVersion??0)+1;j.routeVersions=[...versions,{version:j.routeVersion,route:j.plannedRoute,startedAt:now}].slice(-32)}
      j.walkSession=session
     }else if(action==='complete'){
      const dest=await this.venue(j.venue)
      if(!dest)fail(404,'VENUE_NOT_FOUND','This journey belongs to an unavailable restaurant.')
-    if(j.mode==='walk'&&j.distance<j.targetKm*1000)fail(422,'DISTANCE_REQUIRED','Keep walking to reach the selected coupon distance.')
-     const session=j.walkSession??{startedAt:j.startedAt??j.created,receivedFixes:0,acceptedFixes:0,discardedFixes:0,implausibleFixes:0,highSpeedFixes:0,accurateFixes:0,accuracyTotal:0,maxGapSeconds:0,routeChecks:0,routeAdherentFixes:0}
+     const session:NonNullable<Journey['walkSession']>=j.walkSession??{startedAt:j.startedAt??j.created,receivedFixes:0,acceptedFixes:0,discardedFixes:0,implausibleFixes:0,highSpeedFixes:0,accurateFixes:0,accuracyTotal:0,maxGapSeconds:0,routeChecks:0,routeAdherentFixes:0}
      const destinationDistanceM=j.last?Math.round(metres(j.last,dest)):null
      // Weight adherence by travelled GPS distance rather than sample count.
      // Dense samples around one small area must not make a mostly off-route
      // walk look compliant.
      const track=session.track??[]
      let routeDistance=0,adherentDistance=0
-     if(j.plannedRoute?.length&&track.length>1)for(let i=1;i<track.length;i++){
+     if(track.length>1)for(let i=1;i<track.length;i++){
       const previous=track[i-1],current=track[i],segment=metres(previous,current)
       routeDistance+=segment
-      if(distanceToPlannedRoute({lat:(previous.lat+current.lat)/2,lon:(previous.lon+current.lon)/2,accuracy:current.accuracy,time:current.time},j.plannedRoute)<=120)adherentDistance+=segment
+      const activeRoute=(j.routeVersions??[]).find(version=>version.version===current.routeVersion)?.route
+      if(activeRoute?.length&&distanceToPlannedRoute({lat:(previous.lat+current.lat)/2,lon:(previous.lon+current.lon)/2,accuracy:current.accuracy,time:current.time},activeRoute)<=120)adherentDistance+=segment
      }
      const routeAdherence=routeDistance>0?adherentDistance/routeDistance:session.routeChecks?session.routeAdherentFixes/session.routeChecks:null
      const distanceConsistency=j.plannedDistance?Math.max(0,1-Math.min(1,Math.abs(Math.log(Math.max(.01,j.distance/j.plannedDistance))/Math.log(3)))):null
-     const destinationProximity=destinationDistanceM===null?0:Math.max(0,1-Math.max(0,destinationDistanceM-35)/250)
-     const sampleQuality=Math.min(1,session.acceptedFixes/8)
-     const accuracyQuality=session.acceptedFixes?Math.max(0,1-session.accuracyTotal/session.acceptedFixes/100):0
-     const continuityQuality=session.acceptedFixes>1?Math.max(0,1-session.maxGapSeconds/600):0
-     const freshnessQuality=j.last&&now-j.last.time<=120000?1:j.last&&now-j.last.time<=600000?.5:0
-     const sessionIntegrity=.3*sampleQuality+.25*accuracyQuality+.2*continuityQuality+.25*freshnessQuality
-     // Route adherence is intentionally a minor signal: walkers may choose a
-     // different safe route. Completion, destination proximity and trustworthy
-     // GPS/session data carry most of the score.
-     const factors=[{value:routeAdherence,weight:.1},{value:distanceConsistency,weight:.25},{value:destinationProximity,weight:.35},{value:sessionIntegrity,weight:.3}].filter((factor):factor is {value:number,weight:number}=>factor.value!==null)
-     const score=Math.round(100*factors.reduce((sum,f)=>sum+f.value*f.weight,0)/factors.reduce((sum,f)=>sum+f.weight,0))
-     const status=j.simulated?'Needs additional verification':score>=75&&destinationDistanceM!==null&&destinationDistanceM<=100&&session.acceptedFixes>=4?'Verified':score>=40?'Needs additional verification':'Not verified'
+     const geofenceRadius=j.last?Math.min(150,Math.max(verificationConfig.destinationBaseRadiusM,j.last.accuracy*verificationConfig.destinationAccuracyFactor)):verificationConfig.destinationBaseRadiusM
+     const destinationProximity=destinationDistanceM===null?0:Math.max(0,1-Math.max(0,destinationDistanceM-geofenceRadius)/250)
      const durationSeconds=Math.max(1,(now-(j.startedAt??session.startedAt))/1000)
-     j.walkSession={...session,endedAt:now,averageSpeedKmh:Math.round(j.distance/durationSeconds*3.6*10)/10}
-     ;(j as any).verification={status,score,assessedAt:now,destinationDistanceM,signals:{routeAdherence,distanceConsistency,destinationProximity:Math.round(destinationProximity*100)/100,sessionIntegrity:Math.round(sessionIntegrity*100)/100},breakdown:[
-      {label:'Route adherence',points:Math.round((routeAdherence??0)*10),max:10},
-      {label:'Distance consistency',points:Math.round((distanceConsistency??0)*25),max:25},
-      {label:'Destination proximity',points:Math.round(destinationProximity*35),max:35},
-      {label:'GPS signal quality',points:Math.round(accuracyQuality*10),max:10},
-      {label:'Session integrity',points:Math.round(sessionIntegrity*20),max:20}
-     ],sampleCount:session.acceptedFixes,simulated:!!j.simulated}
-     j.state='available';j.completedAt=now;j.arrivalAt=now;j.redemptionExpiresAt=now+3600000;j.expires=j.redemptionExpiresAt;j.distanceLeft=0;delete j.last
+     const speeds=(session.movingSpeeds??[]).filter(Number.isFinite).sort((a,b)=>a-b),rawSpeeds=(session.speedSamples??[]).filter(Number.isFinite).sort((a,b)=>a-b),median=speeds.length?speeds[Math.floor((speeds.length-1)/2)]:0,p95=rawSpeeds.length?rawSpeeds[Math.min(rawSpeeds.length-1,Math.floor(rawSpeeds.length*.95))]:0,sustained=session.sustainedVehicleIntervals??0
+     const avgMoving=session.movingSeconds?(j.verifiedDistance??j.distance)/session.movingSeconds*3.6:0
+     const gpsQuality=session.acceptedFixes?Math.max(0,1-session.accuracyTotal/session.acceptedFixes/100):0
+     const continuity=session.acceptedFixes>1?Math.max(0,1-(session.maxGapSeconds??0)/600):0
+     const movement=Math.max(0,1-(session.highSpeedFixes??0)/Math.max(1,session.acceptedFixes)*2)
+     const speedConsistency=Math.max(0,1-Math.abs(avgMoving-4)/8)
+     const distanceScore=Math.min(1,(j.verifiedDistance??j.distance)/(j.targetKm*1000||1))
+     const reliableCoverage=Math.min(1,(session.coveredSeconds??0)/durationSeconds)
+     const destinationVerified=destinationDistanceM!==null&&destinationDistanceM<=geofenceRadius
+     const result=classifyVerification({speed:speedConsistency,gps:gpsQuality,continuity,movement,distance:distanceScore,distanceComplete:(j.verifiedDistance??j.distance)>=j.targetKm*1000,destination:destinationVerified,samples:session.acceptedFixes,coverage:reliableCoverage,sustainedVehicleIntervals:sustained})
+     const {score,status,findings:mandatory}=result,weights=verificationConfig.weights
+     j.walkSession={...session,endedAt:now,averageSpeedKmh:Math.round(avgMoving*10)/10,averageMovingSpeedKmh:Math.round(avgMoving*10)/10,medianSpeedKmh:Math.round(median*10)/10,p95SpeedKmh:Math.round(p95*10)/10,maxSustainedSpeedKmh:Math.round(session.maxSustainedSpeedKmh??0)}
+     ;(j as any).verification={status,score,assessedAt:now,destinationDistanceM,verifiedDistance:j.verifiedDistance??j.distance,rawDistance:j.rawDistance??j.distance,filteredDistance:j.filteredDistance??j.distance,geofenceRadiusM:geofenceRadius,destinationVerified,mandatory,findings:mandatory.length?mandatory:['Walking distance and restaurant arrival checks passed.',`Reliable GPS coverage: ${Math.round(reliableCoverage*100)}%.`],signals:{routeAdherence,distanceConsistency,destinationProximity:Math.round(destinationProximity*100)/100,speedConsistency,gpsQuality,continuity,movement,distanceScore,reliableCoverage},breakdown:result.breakdown,sampleCount:session.acceptedFixes,simulated:!!j.simulated}
+     if(status==='Verified'||j.simulated&&this.space.startsWith('demo:')){j.state='available';j.completedAt=now;j.arrivalAt=now;j.redemptionExpiresAt=now+3600000;j.expires=j.redemptionExpiresAt;j.distanceLeft=0}else{j.state='active';j.completedAt=undefined;j.arrivalAt=undefined;j.redemptionExpiresAt=undefined;j.distanceLeft=Math.max(0,j.targetKm*1000-(j.verifiedDistance??j.distance))}delete j.last
     }else fail(404,'NOT_FOUND','Unknown action.')
    }
    const changes=[write(this.key('journeys'),id,r,j)]

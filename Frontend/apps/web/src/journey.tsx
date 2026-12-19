@@ -140,6 +140,7 @@ export function Journey() {
       const next=await api("/routes/preview",{venue:v.id,targetKm:Math.max(0,j.targetKm-j.distance/1000),from:origin,avoidSegment:shortest?undefined:avoidSegment,preferShortest:shortest});
       if(shortest&&!next.meetsTarget)throw Error("No qualifying shorter route is available right now.");
       if(shortest&&route?.distance&&next.distance>=route.distance-1)throw Error("The route service returned the same route; no shorter qualifying option was found.");
+      if(j.state==="active")await api(path+"/navigation",{plannedRoute:next.line,plannedDistance:next.distance});
       setRoute(next);setPreferShortest(shortest);
       setRouteChoiceMessage(shortest?`Shortest qualifying route selected · ${(next.distance/1000).toFixed(2)} km.`:`Road rated route selected · ${(next.distance/1000).toFixed(2)} km.`);
     }catch(error){setRouteChoiceMessage((error as Error).message||"Could not update the route. Please try again.")}
@@ -237,8 +238,8 @@ export function Journey() {
   async function complete() {
     if(sending.current)throw Error("GPS is uploading. Confirm arrival again in a moment.");
     await flushGps.current();
-    await api(path + "/complete", {});
-    nav("/reward/" + id);
+    const result=await api(path + "/complete", {});
+    if(result.state==='available')nav("/reward/" + id);else{d.set(result);setJourneyTab('progress');setMessage(result.verification?.findings?.join(' ')||'Keep walking; your verified progress is saved.')}
   }
   return (
     <>
@@ -559,14 +560,16 @@ export function Reward() {
           {j.walkSession?.averageSpeedKmh!==undefined && <p><Footprints/> Average walking speed: {j.walkSession.averageSpeedKmh.toFixed(1)} km/h{j.verification?.simulated?' · simulated walk':''}</p>}
           {j.verification && <section className="walkVerification" aria-label="Walking verification assessment">
             <div className="verificationHead"><strong>{j.verification.status}</strong><span>Risk assessment · {j.verification.score}/100</span></div>
-            <p>GPS signals can be inaccurate and cannot prove walking on their own. This result is used for review, not as an automatic penalty.</p>
+            <p>GPS is one signal. Your reward requires enough verified walking distance and a reliable fix near the restaurant.</p>
             <div className="verificationSignals">
-              <span>Route adherence <b>{j.verification.signals.routeAdherence===null?'Not enough route data':`${Math.round(j.verification.signals.routeAdherence*100)}%`}</b></span>
-              <span>Distance consistency <b>{j.verification.signals.distanceConsistency===null?'Not available':`${Math.round(j.verification.signals.distanceConsistency*100)}%`}</b></span>
-              <span>Destination proximity <b>{j.verification.destinationDistanceM===null?'No reliable fix':`${j.verification.destinationDistanceM} m away`}</b></span>
-              <span>Session integrity <b>{Math.round(j.verification.signals.sessionIntegrity*100)}%</b></span>
+              <span>Verified walking distance <b>{((j.verification.verifiedDistance??j.verifiedDistance??j.distance)/1000).toFixed(2)} km / {j.targetKm} km</b></span>
+              <span>GPS quality <b>{Math.round((j.verification.signals.gpsQuality??0)*100)}%</b></span>
+              <span>Movement consistency <b>{Math.round((j.verification.signals.speedConsistency??0)*100)}%</b></span>
+              <span>Tracking continuity <b>{Math.round((j.verification.signals.continuity??0)*100)}%</b></span>
+              <span>Restaurant arrival <b>{j.verification.destinationVerified?`Verified · ${j.verification.destinationDistanceM} m away`:`Not verified · ${j.verification.destinationDistanceM??'no fix'} m`}</b></span>
               <span>Accepted GPS updates <b>{j.verification.sampleCount}</b></span>
             </div>
+            <ul>{(j.verification.findings??[]).map((finding:string,i:number)=><li key={i}>{finding}</li>)}</ul>
           </section>}
           <details className="couponTerms"><summary>Coupon terms</summary>
             <p>{j.terms.replace(" Counter pickup remains available as an accessible alternative.","")}</p>
