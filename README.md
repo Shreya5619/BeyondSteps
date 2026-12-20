@@ -13,6 +13,7 @@ BeyondSteps is a walking-reward platform that turns everyday restaurant visits i
 - **Bengaluru restaurant directory** — discover four plant-forward and balanced restaurants with dish descriptions, dietary and allergen notes, serving temperature, price, calories and protein. See the [restaurant catalog guide](Frontend/docs/restaurant-catalog.md) for addresses, source links, nutrition notes and image details.
 - **Pedestrian-first routing** — preview walking routes, turn-by-turn cues, route alternatives, ETA, distance, and compass heading.
 - **Live journey progress** — verified GPS distance, remaining walking goal, speed, GPS quality, helpful route guidance, and arrival confirmation.
+- **Optional Wear OS journey tracking** — pair a compatible watch to a signed-in walk, keep recording through a foreground watch service, and sync samples to the same server-verified journey. See the [Wear OS setup guide](wear-os/README.md).
 - **Preorders** — customers can secure their meal before arriving; restaurants can plan inventory and preparation in advance.
 - **Browser push notifications** — opt-in journey updates, completion reminders, coupon expiry, engagement messages, and campaign notifications.
 - **Local business growth loop** — restaurants publish offers and walking challenges, welcome arrivals, confirm redemptions, and learn what brings people back.

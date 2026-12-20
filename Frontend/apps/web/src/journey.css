@@ -22,6 +22,17 @@
 .routeChoice p{margin:0;flex:1 1 320px}
 .routeChoice button{flex:0 0 auto}
 .routeChoiceMessage{color:#245b3d;font-weight:650}
+.trackingMode{display:grid;gap:9px;margin:12px 0;padding:12px;border:1px solid var(--edge);border-radius:14px;background:var(--panel2)}
+.trackingMode h3{margin:0 0 2px;font-size:1rem}
+.trackingMode label{display:grid;grid-template-columns:20px 1fr;align-items:center;gap:4px 8px;padding:9px;border:1px solid var(--edge);border-radius:11px;font-weight:700}
+.trackingMode label input{grid-row:span 2}
+.trackingMode label small{color:var(--muted);font-size:.78rem;font-weight:450;line-height:1.4}
+.trackingMode .trackingDisabled{opacity:.65}
+.watchTracking{display:grid;gap:7px;margin:10px 0;padding:12px;border:1px solid color-mix(in srgb,var(--green) 42%,var(--edge));border-radius:14px;background:color-mix(in srgb,var(--green) 9%,var(--panel));color:var(--fg)}
+.watchTracking>strong{color:var(--green)}
+.watchTracking p{margin:0;font-size:.86rem;line-height:1.5}
+.watchPairCode{display:inline-block;margin:0 4px;padding:3px 8px;border-radius:8px;background:var(--panel2);font-size:1.15rem;letter-spacing:.2em;font-variant-numeric:tabular-nums}
+.trackingSourceNote{padding:8px 10px;border-radius:9px;background:var(--panel2);font-size:.8rem}
 .preorderTotals{margin-top:12px;padding:12px 14px;border-radius:12px;background:var(--panel2);color:var(--fg)}
 .preorderTotals p{margin:4px 0;color:var(--muted)}
 .preorderTotals strong{display:block;margin-top:8px}

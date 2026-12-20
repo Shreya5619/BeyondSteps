@@ -1,5 +1,6 @@
 import {recommend} from './recommendations'
 import {askProjectDocs} from './project-assistant'
+import {cancelWatchPair,createWatchPair,disconnectWatch,revokeWatchTokens,watchRequest} from './watch'
 import {feedback,intelligence,pastRoutes} from './roads'
 import {z} from 'zod'
 import {randomUUID} from 'node:crypto'
@@ -11,19 +12,21 @@ import {CloudStore,type Store} from './store'
 import {signedPhotoUrl,uploadRestaurantPhoto} from './photos'
 import {runNotifications} from './notifications'
 import {managePush,notifyJourney,orderStatusMessage,deliverPush,pushConfig} from './push'
-export type RequestInfo={path:string,method:string,headers:Record<string,string|undefined>,body?:string,actor?:string,admin?:boolean,query?:Record<string,string|undefined>}
+export type RequestInfo={path:string,method:string,headers:Record<string,string|undefined>,body?:string,actor?:string,admin?:boolean,query?:Record<string,string|undefined>,sourceIp?:string}
 async function presentVenue(e:Engine,v:VenueRecord){if(e.space.startsWith("demo:")&&v.id.startsWith("restaurant-"))v={...v,imageUrl:(await e.db.get(e.key("photos"),v.id))?.data.url};const withMenu={...v,menuItems:menuForVenue(v)};return v.imageKey?{...withMenu,imageUrl:await signedPhotoUrl(v.imageKey)}:withMenu}
 export async function dispatch(db:Store,req:RequestInfo){const requestId=randomUUID()
  try{if(req.method==='OPTIONS')return {statusCode:204,body:''}
- const [,scope,...parts]=req.path.split('/');const path='/'+parts.join('/'),demo=scope==='demo',publicRead=scope==='public'
- if(!demo&&scope!=='live'&&scope!=='public')fail(404,'NOT_FOUND','Unknown API.')
+ const [,scope,...parts]=req.path.split('/');let path='/'+parts.join('/');const demo=scope==='demo',publicRead=scope==='public',watchApi=scope==='watch';if(watchApi)path='/watch'+path
+ if(!demo&&scope!=='live'&&scope!=='public'&&scope!=='watch')fail(404,'NOT_FOUND','Unknown API.')
  if(publicRead&&(path!=='/roads/past-routes'||req.method!=='GET'))fail(404,'NOT_FOUND','Unknown API.')
  const room=req.headers['x-demo-room'];if(demo&&!z.string().uuid().safeParse(room).success)fail(400,'ROOM_REQUIRED','Open a demo workspace first.')
- const actor=publicRead?'public':demo?(req.headers['x-demo-role']==='merchant'?'counter':'guest'):req.actor
- if(!actor)fail(401,'SIGN_IN','Sign in to continue.')
- const e=new Engine(db,demo?'demo:'+room:'live',actor),method=req.method
+ const method=req.method
  if((req.body?.length??0)>(path.endsWith('/feedback')?115000:path==='/merchant/photo'?7000000:demo&&path==='/merchant/signup'?196000:16000))fail(413,'TOO_LARGE','Request too large.')
  let input:any={};if(req.body){try{input=JSON.parse(req.body)}catch{fail(400,'BAD_JSON','Invalid JSON.')}if(!input||typeof input!=='object'||Array.isArray(input))fail(422,'BAD_INPUT','Expected a JSON object.')}
+ if(watchApi){const result=await watchRequest(db,method,path,req.headers.authorization??req.headers.Authorization,input,req.sourceIp??'unknown');return {statusCode:200,body:JSON.stringify(result)}}
+ const actor=publicRead?'public':demo?(req.headers['x-demo-role']==='merchant'?'counter':'guest'):req.actor
+ if(!actor)fail(401,'SIGN_IN','Sign in to continue.')
+ const e=new Engine(db,demo?'demo:'+room:'live',actor)
  const q=req.query??{},pieces=path.split('/'),id=pieces[2],action=pieces[3];let result:unknown
  if(path==='/notifications/config'&&method==='GET')result=demo?{enabled:false,publicKey:''}:pushConfig()
  else if(pieces[1]==='notifications'&&method==='POST')result=await managePush(e,id,input)
@@ -55,6 +58,9 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  else if(path==='/journeys'&&method==='POST')result={id:await e.reserve(z.string().max(80).parse(input.offer),z.enum(['walk','counter']).parse(input.mode??'walk'),z.string().uuid().parse(req.headers['idempotency-key']),z.object({preorder:z.boolean().optional(),share:z.boolean().optional(),preorderItems:z.array(z.object({id:z.string().max(100),quantity:z.number().int().min(1).max(20)})).max(20).optional()}).parse(input))}
  else if(pieces[1]==='journeys'&&id){await e.owned(id);await e.expire(id)
  if(method==='GET'&&!action)result=customerView((await e.owned(id)).data)
+ else if(method==='POST'&&action==='watch'&&pieces[4]==='pair-code'){if(demo)fail(403,'LIVE_ONLY','Smartwatch pairing is available for signed-in journeys.');result=await createWatchPair(e,db,{journeyId:id})}
+ else if(method==='POST'&&action==='watch'&&pieces[4]==='disconnect'){if(demo)fail(403,'LIVE_ONLY','Smartwatch pairing is available for signed-in journeys.');result=await disconnectWatch(e,db,id)}
+ else if(method==='POST'&&action==='watch'&&pieces[4]==='pair-cancel'){if(demo)fail(403,'LIVE_ONLY','Smartwatch pairing is available for signed-in journeys.');result=await cancelWatchPair(e,db,id)}
  else if(method==='POST'&&action==='cancel'){await e.release(id,'cancelled');result={ok:true}}
  else if(method==='POST'&&action==='retry')result=customerView(await e.change(id,'retry',input))
  else if(method==='POST'&&action==='delete')result=await e.deleteCoupon(id)
@@ -96,6 +102,7 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  else if(pieces[1]==='venue'&&method==='GET'){const v=venues.find(v=>v.id===id)??(await db.get('catalog#venues',id))?.data;if(!v)fail(404,'NOT_FOUND','Unknown venue.');result=await presentVenue(e,{...v,...(await db.get(e.key('settings'),id))?.data})}
  else fail(404,'NOT_FOUND','Unknown endpoint.')
  if(pieces[1]==='journeys'&&id&&method==='POST'&&['start','samples','complete','cancel','erase','delete','simulate'].includes(action)){
+  if(['complete','cancel'].includes(action)&&!demo)await revokeWatchTokens(db,e.space,id,e.now())
   try{await notifyJourney(e,id)}catch{console.warn('Journey notification pending; scheduled retry will use the latest state.')}
  }
  return {statusCode:200,body:JSON.stringify(result)}
@@ -103,5 +110,5 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  return {statusCode:problem.status,body:JSON.stringify({message:problem.message,code:problem.code,requestId})}}}
 export async function handler(event:any){const db=new CloudStore(process.env.TABLE!)
  if(event.source==='aws.events'){const kind=['coupon-check','engagement','campaign'].includes(event['detail-type'])?event['detail-type']:'expiry';await sweep(db);await Promise.all([runNotifications(db,kind),...['Indiranagar','Koramangala'].map(area=>conditions(new Engine(db,'live','worker'),area))]);return}
- const claims=event.requestContext.authorizer?.jwt?.claims??{},groups=claims['cognito:groups'];const res=await dispatch(db,{path:event.rawPath,method:event.requestContext.http.method,actor:claims.sub,admin:Array.isArray(groups)&&groups.includes('beyondsteps-admins'),headers:event.headers??{},body:event.body,query:event.queryStringParameters});return {...res,headers:{'content-type':'application/json','cache-control':'no-store'}}}
+ const claims=event.requestContext.authorizer?.jwt?.claims??{},groups=claims['cognito:groups'];const res=await dispatch(db,{path:event.rawPath,method:event.requestContext.http.method,actor:claims.sub,admin:Array.isArray(groups)&&groups.includes('beyondsteps-admins'),headers:event.headers??{},body:event.body,query:event.queryStringParameters,sourceIp:event.requestContext.http.sourceIp});return {...res,headers:{'content-type':'application/json','cache-control':'no-store'}}}
 export async function sweep(db:Store){for(const r of await db.list('due'))if(r.data.expires<=Date.now())await new Engine(db,r.data.space,'worker').expire(r.data.id)}

@@ -131,6 +131,8 @@ export function Journey() {
   const [preferShortest,setPreferShortest]=useState(false),
     [routeChoiceBusy,setRouteChoiceBusy]=useState(false),
     [routeChoiceMessage,setRouteChoiceMessage]=useState("");
+  const [trackingMode,setTrackingMode]=useState<"PHONE"|"SMARTWATCH">("PHONE");
+  const [watchPair,setWatchPair]=useState<{code:string;expiresAt:number}|null>(null);
   useEffect(() => {
     const timer = setInterval(() => setTick(Date.now()), 1000);
     return () => {
@@ -161,6 +163,7 @@ export function Journey() {
     const timer = setInterval(() => api(path).then(d.set).catch(e=>setMessage(e.message)), 10000);
     return () => clearInterval(timer);
   }, [j?.order, j?.state]);
+  useEffect(()=>{if((j?.trackingSource!=="SMARTWATCH"&&trackingMode!=="SMARTWATCH")||!j||!['active','available'].includes(j.state)||j.arrivedAt)return;const timer=setInterval(()=>api(path).then(d.set).catch(()=>{}),5000);return()=>clearInterval(timer)},[path,j?.trackingSource,j?.state,j?.arrivedAt,trackingMode]);
   useEffect(() => {
     if (
       j &&
@@ -195,13 +198,21 @@ export function Journey() {
   }, [v?.id, j?.targetKm, j?.mode, origin, retry, avoidSegment,preferShortest]);
   async function start() {
     if(!j||!v)throw Error("Journey details are still loading.");
-    if (!navigator.geolocation) throw Error("GPS is unavailable on this device.");
-    const point=await locate();
+    if(trackingMode==="PHONE"&&!navigator.geolocation)throw Error("GPS is unavailable on this device.");
+    const point=trackingMode==="PHONE"?await locate():origin;
     const currentRoute=await api("/routes/preview",{venue:v.id,targetKm:Math.max(0,j.targetKm-j.distance/1000),from:point,avoidSegment:preferShortest?undefined:avoidSegment,preferShortest});
     setOrigin(point);setRoute(currentRoute);
     const estimatedWalkingMinutes=currentRoute.durationSeconds?Math.max(1,Math.ceil(currentRoute.durationSeconds/60)):undefined;
-    d.set(await api(path+"/start",{...plannedRoutePayload(currentRoute),estimatedWalkingMinutes}));
+    let started=await api(path+"/start",{...plannedRoutePayload(currentRoute),estimatedWalkingMinutes});
+    let pendingPair:{code:string;expiresAt:number}|null=null;
+    if(trackingMode==="SMARTWATCH"){
+      try{pendingPair=await api<{code:string;expiresAt:number}>(path+"/watch/pair-code",{journeyId:j.id});setWatchPair(pendingPair);started=await api(path)}catch(error){setTrackingMode("PHONE");setMessage("Journey started with phone tracking. Watch pairing could not start: "+(error as Error).message)}
+    }
+    d.set(pendingPair?{...started,watchPairPending:true}:started);
   }
+  async function disconnectWatch(){if(!j)return;d.set(await api(path+"/watch/disconnect",{}));setWatchPair(null);setTrackingMode("PHONE");setMessage("Switched to phone tracking. Keep this page open for browser GPS.")}
+  async function pairActiveWatch(){if(!j)return;setTrackingMode("SMARTWATCH");try{setWatchPair(await api(path+"/watch/pair-code",{journeyId:j.id}));setMessage("Pair your Wear OS companion within five minutes. Phone GPS is paused while you pair.")}catch(error){setTrackingMode("PHONE");throw error}}
+  async function cancelPendingWatchPair(){await api(path+"/watch/pair-cancel",{});setWatchPair(null);setTrackingMode("PHONE");setMessage("Phone tracking resumed. Keep this page open.")}
   async function simulateComplete(){
     if(!demo)throw Error("Journey simulation is only available in the demo workspace.");
     if(!j?.simulated)await api(path+"/simulate",plannedRoutePayload(route));
@@ -217,7 +228,7 @@ export function Journey() {
     d.set(await api(path+"/complete",fix??{}));
   }
   useEffect(() => {
-    if (!(j?.state === "active" || j?.state === "available" && !j.arrivedAt) || j.simulated) return;
+    if (!(j?.state === "active" || j?.state === "available" && !j.arrivedAt) || j.simulated || j.trackingSource==="SMARTWATCH"||trackingMode==="SMARTWATCH") return;
     if (!navigator.geolocation) {
       setMessage("GPS is unavailable on this device.");
       return;
@@ -263,7 +274,7 @@ export function Journey() {
       void flush().catch(()=>{});
       navigator.geolocation.clearWatch(watch);
     };
-  }, [path,j?.state,j?.simulated]);
+  }, [path,j?.state,j?.simulated,j?.trackingSource,trackingMode]);
   return (
     <>
       {celebration&&<div className="arrivalCelebration" role="dialog" aria-modal="true" aria-labelledby="quota-celebration-title"><div className="arrivalCelebrationCard"><span aria-hidden="true">🎉</span><h2 id="quota-celebration-title">Walking goal complete!</h2><p>Your coupon is unlocked and saved in <Link to="/wallet" onClick={()=>setCelebration(false)}>Coupons</Link>.</p><p>Keep walking to the restaurant, or take another way there. Reach it before <strong>{couponTime(j?.journeyExpiresAt??j?.expires)}</strong> to use your coupon.</p><div className="actions"><Link className="btn warm" to={`/reward/${id}`} onClick={()=>setCelebration(false)}>View coupon</Link><button onClick={()=>setCelebration(false)}>Keep going</button></div></div></div>}
@@ -289,6 +300,7 @@ export function Journey() {
           {["reserved", "active"].includes(j.state) || j.state === "available" && !j.arrivedAt ? (
             <>
               {j.state === "reserved" && <>
+                {j.mode==="walk"&&<section className="trackingMode" aria-label="Choose journey tracking"><h3>Choose how to track your walk</h3><label><input type="radio" name="tracking-mode" checked={trackingMode==="PHONE"} onChange={()=>setTrackingMode("PHONE")}/> Track with phone <small>Browser GPS · keep this tab visible</small></label><label className={!demo?"":"trackingDisabled"}><input type="radio" name="tracking-mode" disabled={demo} checked={trackingMode==="SMARTWATCH"} onChange={()=>setTrackingMode("SMARTWATCH")}/> Track with Wear OS smartwatch <small>{demo?"Available for signed-in journeys with the companion app installed":"Install the BeyondSteps Wear OS companion app; you can switch back to phone tracking anytime."}</small></label></section>}
                 <h3>Walking route preview</h3>
                 <p>{sessionStorage.getItem("origin") ? "From your last selected location" : "From the sample Indiranagar starting point"}. Distance tracking starts when you tap Start journey.</p>
               </>}
@@ -394,9 +406,11 @@ export function Journey() {
                     setOrigin(point);
                   })}>Preview from my location</button>
                     {demo&&<button type="button" disabled={a.busy} onClick={()=>a.run(simulateComplete)}>Simulate completed journey</button>}
-                  <button className="warm" disabled={a.busy} onClick={()=>a.run(start)}>Start journey</button>
+                  <button className="warm" disabled={a.busy} onClick={()=>a.run(start)}>{trackingMode==="SMARTWATCH"?"Start & pair smartwatch":"Start journey with phone"}</button>
                 </div>
               </>}
+              {(j.trackingSource==="SMARTWATCH"||j.watchPairPending||watchPair)&&!j.arrivedAt&&<section className="watchTracking" aria-live="polite"><strong>⌚ {j.trackingSource==="SMARTWATCH"?j.watchLastSyncAt?"Smartwatch tracking active":"Smartwatch paired · start recording on watch":"Waiting for watch pairing"}</strong>{watchPair&&tick<watchPair.expiresAt&&<p>Open the Wear OS app and enter <b className="watchPairCode">{watchPair.code}</b>. Code expires in {Math.max(0,Math.ceil((watchPair.expiresAt-tick)/1000))} seconds.</p>}{j.trackingSource!=="SMARTWATCH"&&(!watchPair||tick>=watchPair.expiresAt)&&<button type="button" onClick={()=>a.run(async()=>setWatchPair(await api(path+"/watch/pair-code",{journeyId:j.id})))}>Generate pairing code</button>}<p>{j.trackingSource!=="SMARTWATCH"?"Your journey is ready. Pair the companion app and start the walk on your watch.":!j.watchLastSyncAt?"Start recording on the paired watch to begin syncing.":tick-j.watchLastSyncAt<60000?"Watch synchronized recently.":"Your watch has not synchronized recently. It may still be recording offline."} Progress updates from the server. {j.watchSteps!==undefined&&`Steps recorded: ${j.watchSteps.toLocaleString()}.`}</p>{j.trackingSource==="SMARTWATCH"?<button type="button" onClick={()=>a.run(disconnectWatch)}>Switch to phone tracking</button>:<button type="button" onClick={()=>a.run(cancelPendingWatchPair)}>Return to phone tracking</button>}</section>}
+              {j.trackingSource==="PHONE"&&j.state==="active"&&!j.arrivedAt&&!demo&&!watchPair&&<p className="trackingSourceNote">Tracking with phone · keep this page open so browser GPS can record your walk. <button type="button" onClick={()=>a.run(pairActiveWatch)}>Pair a Wear OS watch</button></p>}
               {journeyTab === "preorder" && j.draft && <section className="slab">
                 <h3>Saved preorder</h3>
                 <p>Sent to the restaurant when you start walking.</p>
@@ -436,11 +450,7 @@ export function Journey() {
               <p>{j.state==='active'?`Estimated walk at start: ${j.estimatedWalkingMinutes??'—'} min · Journey window ends ${couponTime(j.journeyExpiresAt??j.expires)}.`:j.state==='available'&&!j.arrivedAt?`Walking goal complete · Reach the restaurant by ${couponTime(j.expires)}.`:`Purchased ${couponTime(j.created)} · Valid until ${couponTime(j.state==='available'?j.expires:j.purchaseExpiresAt??j.expires)}.`} After verified arrival, you have 60 minutes to redeem. Journey progress is saved if your connection pauses.</p>
               {j.mode === "walk" && !j.arrivedAt && (
                 <>
-                  <p>
-                    Starting GPS shares foreground location readings for this
-                    journey. The latest accepted reading is cleared on
-                    completion or cancellation. Keep this tab visible to record.
-                  </p>
+                  <p>{j.trackingSource==="SMARTWATCH"?"Your Wear OS watch records this journey with the screen off. You can lock your phone; progress updates when the watch synchronizes.":trackingMode==="SMARTWATCH"?"The journey is waiting for your Wear OS companion to pair. Keep the pairing code available on this page.":"Phone tracking uses browser GPS and shares foreground location readings for this journey. Keep this page open so the browser can record reliably."} The latest accepted location is cleared on completion or cancellation.</p>
                   {j.state === "active"&&j.distance<j.targetKm*1000&&<p>Keep walking until your verified {j.targetKm} km goal is complete. The coupon unlocks automatically; you can confirm restaurant arrival afterward.</p>}
                 </>
               )}

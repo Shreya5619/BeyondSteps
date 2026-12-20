@@ -222,12 +222,14 @@
           "AllowHeaders": [
             "content-type",
             "authorization",
+            "x-watch-device",
             "idempotency-key",
             "x-demo-role",
             "x-demo-room"
           ]
         },
         "Auth": {
+          "DefaultAuthorizer": "Login",
           "Authorizers": {
             "Login": {
               "JwtConfiguration": {
@@ -345,6 +347,15 @@
               "ApiId": { "Ref": "Http" },
               "Path": "/public/roads/past-routes",
               "Method": "GET"
+            }
+          },
+          "WatchApi": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "Http" },
+              "Path": "/watch/{proxy+}",
+              "Method": "ANY",
+              "Auth": { "Authorizer": "NONE" }
             }
           },
           "Live": {

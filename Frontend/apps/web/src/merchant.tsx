@@ -301,8 +301,9 @@ function Campaigns({
                       ? "date"
                       : "text"
                 }
-                min={k==="capacity"||k==="targetKm"?1:k==="end"?f.start:undefined}
+                min={k==="capacity"?1:k==="targetKm"?0.1:k==="end"?f.start:undefined}
                 max={k==="capacity"?10000:k==="targetKm"?4:undefined}
+                step={k==="targetKm"?0.1:undefined}
                 minLength={k==="terms"?4:k==="title"?2:1}
                 maxLength={k==="terms"?500:k==="title"?100:k==="deal"?40:undefined}
                 placeholder={k==="deal"?"e.g. 15% off":undefined}
