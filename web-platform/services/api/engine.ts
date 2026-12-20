@@ -213,7 +213,7 @@ export class Engine{
      j.walkSession={...session,endedAt:now,averageSpeedKmh:Math.round(avgMoving*10)/10,averageMovingSpeedKmh:Math.round(avgMoving*10)/10,medianSpeedKmh:Math.round(median*10)/10,p95SpeedKmh:Math.round(p95*10)/10,maxSustainedSpeedKmh:Math.round((session.maxSustainedSpeedKmh??0)*10)/10}
      ;(j as any).verification={status,score,assessedAt:now,destinationDistanceM,verifiedDistance:j.verifiedDistance??j.distance,rawDistance:j.rawDistance??j.distance,filteredDistance:j.filteredDistance??j.distance,geofenceRadiusM:geofenceRadius,destinationVerified,mandatory,findings:mandatory.length?mandatory:['Walking distance and restaurant arrival checks passed.',`Reliable GPS coverage: ${Math.round(reliableCoverage*100)}%.`],signals:{routeAdherence,distanceConsistency,destinationProximity:Math.round(destinationProximity*100)/100,speedConsistency,gpsQuality,continuity,movement,distanceScore,reliableCoverage},breakdown:result.breakdown,sampleCount:session.acceptedFixes,simulated:!!j.simulated}
      j.completedAt=now;j.arrivalAt=now;j.arrivedAt=now
-     if(status==='Verified'||j.simulated&&this.space.startsWith('demo:')){j.state='available';j.redemptionExpiresAt=now+3600000;j.expires=j.redemptionExpiresAt;j.distanceLeft=0}else{j.state='available';j.redemptionExpiresAt=undefined;j.distanceLeft=0}delete j.last
+     if(status==='Verified'||j.simulated&&(this.space.startsWith('demo:')||j.trackingSource==='SMARTWATCH')){j.state='available';j.redemptionExpiresAt=now+3600000;j.expires=j.redemptionExpiresAt;j.distanceLeft=0}else{j.state='available';j.redemptionExpiresAt=undefined;j.distanceLeft=0}delete j.last
     }else fail(404,'NOT_FOUND','Unknown action.')
    }
    const changes=[write(this.key('journeys'),id,r,j)]
@@ -222,8 +222,8 @@ export class Engine{
   })
  }
  async wallet(){const refs=await this.db.list(this.key('wallet#'+this.user));return Promise.all(refs.reverse().map(async r=>{await this.expire(r.sk);return (await this.owned(r.sk)).data}))}
- async token(id:string){await this.owned(id);await this.expire(id);return this.atomic(async()=>{
-  const r=await this.owned(id),j=r.data;if(j.state!=='available'||j.expires<=this.now())fail(409,'REWARD_CLOSED','This coupon is no longer available.');if(!j.arrivedAt)fail(409,'ARRIVAL_REQUIRED','Reach the restaurant to unlock the redeemable coupon code.');if(j.simulated&&!this.space.startsWith('demo:'))fail(409,'SIMULATION_NOT_REDEEMABLE','Simulated arrivals are for testing and cannot issue a live coupon code.');if(j.mode==='walk'&&!j.simulated&&j.verification?.status!=='Verified')fail(409,'VERIFICATION_REQUIRED','This walk needs additional verification before it can be redeemed.')
+ async token(id:string,allowWatchSimulation=false){await this.owned(id);await this.expire(id);return this.atomic(async()=>{
+  const r=await this.owned(id),j=r.data;if(j.state!=='available'||j.expires<=this.now())fail(409,'REWARD_CLOSED','This coupon is no longer available.');if(!j.arrivedAt)fail(409,'ARRIVAL_REQUIRED','Reach the restaurant to unlock the redeemable coupon code.');if(j.simulated&&!this.space.startsWith('demo:')&&!(allowWatchSimulation&&j.trackingSource==='SMARTWATCH'))fail(409,'SIMULATION_NOT_REDEEMABLE','Simulated arrivals are for testing and cannot issue a live coupon code.');if(j.mode==='walk'&&!j.simulated&&j.verification?.status!=='Verified')fail(409,'VERIFICATION_REQUIRED','This walk needs additional verification before it can be redeemed.')
   const token=randomBytes(12).toString('hex').toUpperCase(),h=hash(token),expires=Math.min(this.now()+120000,j.redemptionExpiresAt??j.expires)
   const changes=[write(this.key('journeys'),id,r,{...j,hash:h,tokenEnd:expires}),write(this.key('tokens'),h,undefined,{id,ttl:Math.ceil(expires/1000)})]
   if(this.space.startsWith('demo:'))changes.push(write('demo-global#tokens',h,undefined,{id,space:this.space,ttl:Math.ceil(expires/1000)}))

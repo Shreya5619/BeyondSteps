@@ -62,6 +62,8 @@ For emulator testing, create a Wear OS emulator with Google Play services, run t
 4. The watch records while its screen is off using a foreground location/health service. It buffers samples locally and retries synchronization with exponential backoff.
 5. The web journey polls the authoritative record from the serverless AWS backend. Arrival and coupon eligibility remain server decisions.
 
+The watch's **Simulate arrival** control completes the paired journey through the watch API. It then replaces the progress and direction cards with the reward, a QR image, and its matching short-lived coupon code. This simulation path can issue a redeemable live coupon by explicit project design; it bypasses physical walking verification. The QR encodes exactly the displayed code. Use **Refresh code** if the two-minute code expires.
+
 Switching back to phone tracking revokes the watch token and preserves journey distance and coupon deadlines. A watch app force-stop, OS termination, reboot, GPS denial, and physical-device background behavior are not claimed as verified. Wear OS emulator and physical-watch checks remain necessary before production release.
 
 ## Backend contract
@@ -70,6 +72,8 @@ Switching back to phone tracking revokes the watch token and preserves journey d
 - Watch exchange: `POST /watch/pair` with `{ "code": "123456" }`
 - Watch status: `GET /watch/status` with the returned bearer token
 - Watch samples: `POST /watch/journeys/{id}/samples`
+- Watch simulated arrival and coupon: `POST /watch/simulate-arrival` (returns a redeemable code and expiry)
+- Watch coupon refresh: `POST /watch/reward`
 - User disconnect: `POST /live/journeys/{id}/watch/disconnect`
 
 The watch API route has no Cognito authorizer; every protected operation requires an unguessable 256-bit bearer token stored only as an Android Keystore-encrypted value. Pair codes are one use and expire after five minutes. Pairing attempts have a bounded rate. Never log pairing codes or watch tokens.

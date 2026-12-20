@@ -1,6 +1,7 @@
 package com.beyondsteps.watch
 
 import android.Manifest
+import android.graphics.Bitmap
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -21,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
@@ -38,6 +40,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.MultiFormatWriter
+import com.google.zxing.EncodeHintType
 
 private val Mint = Color(0xFF9BE8B3)
 private val CardGreen = Color(0xFF101A14)
@@ -46,7 +51,7 @@ private val RingGray = Color(0xFF414141)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { WatchApp() } }
     private fun startTracking() { ContextCompat.startForegroundService(this, Intent(this, JourneyService::class.java)) }
-    private fun stopTracking() { startService(Intent(this, JourneyService::class.java).setAction(JourneyService.ACTION_STOP)) }
+    private fun stopTracking() { stopService(Intent(this, JourneyService::class.java)); getSharedPreferences("watch_session", MODE_PRIVATE).edit().putBoolean("recording", false).apply() }
 
     @Composable private fun WatchApp() {
         val scope = rememberCoroutineScope()
@@ -65,7 +70,7 @@ class MainActivity : ComponentActivity() {
         var couponExpires by remember { mutableStateOf(0L) }
         var rewardChecked by remember { mutableStateOf(false) }
         val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-            if (result[Manifest.permission.ACCESS_FINE_LOCATION] == true) { startTracking(); recording = true; state = "Recording" } else error = "Location permission is needed to record this walk."
+            if (result[Manifest.permission.ACCESS_FINE_LOCATION] == true && (result[Manifest.permission.ACTIVITY_RECOGNITION] == true || ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACTIVITY_RECOGNITION) == android.content.pm.PackageManager.PERMISSION_GRANTED)) { try { startTracking(); recording = true; state = "GPS starting" } catch (e: Exception) { error = e.message ?: "Could not start tracking" } } else error = "Location and activity permissions are needed to record this walk."
         }
         LaunchedEffect(session?.journeyId) {
             val active = session ?: return@LaunchedEffect
@@ -85,14 +90,13 @@ class MainActivity : ComponentActivity() {
                     if (arrived && !rewardChecked) {
                         rewardChecked = true
                         stopTracking(); recording = false
-                        if (snapshot.optBoolean("simulated")) state = "Simulated arrival · no code"
-                        else try {
+                        try {
                             val reward = withContext(Dispatchers.IO) { WatchApi.reward(active) }
                             coupon = reward.optString("code")
                             couponExpires = reward.optLong("expiresAt")
                             state = if (coupon.isNotBlank()) "Reward unlocked" else reward.optString("verificationStatus", "Arrival confirmed")
                         } catch (e: Exception) { state = e.message ?: snapshot.optString("verificationStatus", "Arrival confirmed") }
-                    } else if (snapshot.optBoolean("ended")) { state = if (snapshot.optBoolean("simulated")) "Simulated arrival · no code" else "Tracking stopped"; stopTracking(); recording = false }
+                    } else if (snapshot.optBoolean("ended")) { state = "Tracking stopped"; stopTracking(); recording = false }
                     else if (terminal) { state = "Journey ended"; stopTracking(); recording = false }
                     else state = if (recording) "GPS active" else "Paired · ready"
                     if (arrived || snapshot.optBoolean("ended") || terminal) break
@@ -113,14 +117,18 @@ class MainActivity : ComponentActivity() {
                 } else {
                     val active = session!!
                     val progress = (distance / (active.targetKm * 1000.0)).toFloat().coerceIn(0f, 1f)
-                    ProgressCard(active.title, distance, active.targetKm, progress, state)
-                    DirectionCard(status?.optString("nextDirection", "Continue straight") ?: "Continue straight", status?.optInt("nextTurnDistanceM", destinationDistance) ?: destinationDistance, destinationDistance, active.targetKm, distance)
-                    if (coupon.isNotBlank()) RewardCard(active.deal, coupon, couponExpires)
-                    else if ((status?.optLong("arrivedAt", 0L) ?: 0L) > 0L) RewardCard(active.deal, "", 0L, status?.optString("verificationStatus", "Arrival confirmed") ?: "Arrival confirmed")
-                    Text("$stepCount steps · $durationMinutes min", fontSize = 10.sp, textAlign = TextAlign.Center, color = Color.LightGray)
-                    Spacer(Modifier.height(3.dp))
-                    if (!recording && (status?.optLong("arrivedAt", 0L) ?: 0L) == 0L) Button(modifier = Modifier.fillMaxWidth(.8f).height(32.dp), onClick = { val permissions = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACTIVITY_RECOGNITION); if (Build.VERSION.SDK_INT >= 33) permissions.add(Manifest.permission.POST_NOTIFICATIONS); permissionLauncher.launch(permissions.toTypedArray()) }, shape = CircleShape) { Text("Start journey", fontSize = 11.sp, maxLines = 1, softWrap = false) }
-                    OutlinedButton(onClick = { scope.launch { syncing = true; try { withContext(Dispatchers.IO) { WatchApi.disconnect(active) }; stopTracking(); WatchApi.clear(); session = null; state = "Disconnected" } catch (e: Exception) { error = e.message ?: "Could not disconnect." } finally { syncing = false } } }, shape = CircleShape) { Text(if (recording) "Switch to phone" else "Disconnect watch", fontSize = 10.sp) }
+                    val arrived = (status?.optLong("arrivedAt", 0L) ?: 0L) > 0L
+                    if (arrived) {
+                        RewardScreen(active.deal, coupon, couponExpires, state, onRefresh = { scope.launch { syncing = true; try { val reward = withContext(Dispatchers.IO) { WatchApi.reward(active) }; coupon = reward.optString("code"); couponExpires = reward.optLong("expiresAt"); error = "" } catch (e: Exception) { error = e.message ?: "Could not refresh coupon" } finally { syncing = false } } })
+                    } else {
+                        if (!recording) Button(modifier = Modifier.fillMaxWidth(.8f).height(32.dp), onClick = { val permissions = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACTIVITY_RECOGNITION); if (Build.VERSION.SDK_INT >= 33) permissions.add(Manifest.permission.POST_NOTIFICATIONS); permissionLauncher.launch(permissions.toTypedArray()) }, shape = CircleShape) { Text("Start journey", fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                        OutlinedButton(modifier = Modifier.fillMaxWidth(.8f).height(32.dp), enabled = !syncing, onClick = { syncing = true; error = ""; scope.launch { try { val result = withContext(Dispatchers.IO) { WatchApi.simulateArrival(active) }; stopTracking(); recording = false; rewardChecked = true; coupon = result.optString("code"); couponExpires = result.optLong("expiresAt"); status = result; state = "Reward unlocked" } catch (e: Exception) { error = e.message ?: "Could not simulate arrival" } finally { syncing = false } } }, shape = CircleShape) { Text("Simulate arrival", fontSize = 10.sp, maxLines = 1, softWrap = false) }
+                        ProgressCard(active.title, distance, active.targetKm, progress, state)
+                        DirectionCard(status?.optString("nextDirection", "Continue straight") ?: "Continue straight", status?.optInt("nextTurnDistanceM", destinationDistance) ?: destinationDistance, destinationDistance, active.targetKm, distance)
+                        Text("$stepCount steps · $durationMinutes min", fontSize = 10.sp, textAlign = TextAlign.Center, color = Color.LightGray)
+                        Spacer(Modifier.height(3.dp))
+                        OutlinedButton(onClick = { scope.launch { syncing = true; try { withContext(Dispatchers.IO) { WatchApi.disconnect(active) }; stopTracking(); WatchApi.clear(); session = null; state = "Disconnected" } catch (e: Exception) { error = e.message ?: "Could not disconnect." } finally { syncing = false } } }, shape = CircleShape) { Text(if (recording) "Switch to phone" else "Disconnect watch", fontSize = 10.sp) }
+                    }
                 }
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colors.error, fontSize = 10.sp, textAlign = TextAlign.Center)
             }
@@ -162,17 +170,21 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable private fun RewardCard(deal: String, coupon: String, expiresAt: Long, note: String = "Enjoy your meal!") {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(154.dp).clip(CircleShape).background(CardGreen).border(4.dp, RingGray, CircleShape), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text("✦", fontSize = 27.sp, color = Mint)
-                Text(if (coupon.isBlank()) "Arrival confirmed" else "Reward unlocked!", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
-                Text(deal, fontSize = 20.sp, color = Mint, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 2)
-                Text(note, fontSize = 11.sp, color = Color.LightGray, textAlign = TextAlign.Center, maxLines = 2)
-                if (coupon.isNotBlank()) { Spacer(Modifier.height(4.dp)); Text("COUPON CODE", fontSize = 8.sp, color = Color.LightGray); Text(coupon, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White, letterSpacing = 1.sp) }
-            }
-        }
-        Text("Reward completion", fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 3.dp, bottom = 5.dp))
-    }
+private fun couponQr(code: String): androidx.compose.ui.graphics.ImageBitmap {
+    val matrix = MultiFormatWriter().encode(code, BarcodeFormat.QR_CODE, 320, 320, mapOf(EncodeHintType.MARGIN to 1))
+    val bitmap = Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
+    for (y in 0 until matrix.height) for (x in 0 until matrix.width) bitmap.setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+    return bitmap.asImageBitmap()
+}
+
+@Composable private fun RewardScreen(deal: String, coupon: String, expiresAt: Long, state: String, onRefresh: () -> Unit) {
+    Text("✦ Reward unlocked!", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Mint, textAlign = TextAlign.Center)
+    Text(deal, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
+    if (coupon.isNotBlank()) {
+        val qr = remember(coupon) { couponQr(coupon) }
+        Image(bitmap = qr, contentDescription = "Coupon QR code for $coupon", modifier = Modifier.size(132.dp).background(Color.White).padding(5.dp))
+        Text(coupon.chunked(8).joinToString(" "), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
+        Text("Valid until ${java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(expiresAt))}", fontSize = 10.sp, color = Color.LightGray)
+        OutlinedButton(modifier = Modifier.height(30.dp), onClick = onRefresh, shape = CircleShape) { Text("Refresh code", fontSize = 10.sp) }
+    } else Text(state, fontSize = 11.sp, color = Color.LightGray, textAlign = TextAlign.Center)
 }

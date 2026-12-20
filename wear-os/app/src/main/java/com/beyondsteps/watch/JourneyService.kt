@@ -46,9 +46,10 @@ class JourneyService : Service() {
     private val prefs by lazy { getSharedPreferences("watch_session", MODE_PRIVATE) }
     private var callback: LocationCallback? = null
     private var lastLocation: Location? = null
-    private var sequence = prefs.getLong("sequence", 0)
-    private var steps = prefs.getLong("steps", 0)
+    private var sequence = 0L
+    private var steps = 0L
     private var backoffMs = 5000L
+    private var started = false
     private val stepCallback = object : ExerciseUpdateCallback {
         override fun onRegistered() = Unit
         override fun onRegistrationFailed(throwable: Throwable) = Unit
@@ -59,10 +60,12 @@ class JourneyService : Service() {
         override fun onAvailabilityChanged(dataType: DataType<*, *>, availability: Availability) = Unit
     }
 
-    override fun onCreate() { super.onCreate(); createChannel(); startForeground(9, notification("Connecting to journey")); prefs.edit().putBoolean("recording", true).apply() }
+    override fun onCreate() { super.onCreate(); sequence = prefs.getLong("sequence", 0); steps = prefs.getLong("steps", 0); createChannel(); startForeground(9, notification("Connecting to journey")); prefs.edit().putBoolean("recording", true).apply() }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { stopJourney(); return START_NOT_STICKY }
         val session = WatchApi.session() ?: run { stopSelf(); return START_NOT_STICKY }
+        if (started) return START_STICKY
+        started = true
         scope.launch { startLocations(); launch { beginExercise() }; syncLoop(session) }
         return START_STICKY
     }
@@ -108,11 +111,11 @@ class JourneyService : Service() {
             } catch (error: Exception) { if (error is WatchApiFailure && error.status in listOf(401, 403, 409)) { stopJourney(); return }; updateNotification("Recording offline · will retry"); delay(backoffMs); backoffMs = min(backoffMs * 2, 300000L) }
         }
     }
-    private fun stopJourney() { prefs.edit().putBoolean("recording", false).apply(); callback?.let { locationClient.removeLocationUpdates(it) }; scope.launch { try { exerciseClient.endExerciseAsync().await(); exerciseClient.clearUpdateCallbackAsync(stepCallback).await() } catch (_: Exception) { }; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() } }
+    private fun stopJourney() { prefs.edit().putBoolean("recording", false).apply(); callback?.let { locationClient.removeLocationUpdates(it) }; scope.launch { try { exerciseClient.endExerciseAsync().await(); exerciseClient.clearUpdateCallbackAsync(stepCallback).await() } catch (_: Exception) { } }; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
     private fun createChannel() { if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.watch_channel), NotificationManager.IMPORTANCE_LOW)) }
     private fun notification(text: String): Notification = NotificationCompat.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_mylocation).setContentTitle("BeyondSteps journey").setContentText(text).setOngoing(true).build()
     private fun updateNotification(text: String) { getSystemService(NotificationManager::class.java).notify(9, notification(text)) }
     override fun onBind(intent: Intent?): IBinder? = null
-    override fun onDestroy() { callback?.let { locationClient.removeLocationUpdates(it) }; scope.cancel(); super.onDestroy() }
+    override fun onDestroy() { prefs.edit().putBoolean("recording", false).apply(); callback?.let { locationClient.removeLocationUpdates(it) }; scope.cancel(); super.onDestroy() }
     companion object { const val ACTION_STOP = "com.beyondsteps.watch.STOP"; const val ACTION_STATUS = "com.beyondsteps.watch.STATUS"; const val CHANNEL = "journey_tracking" }
 }
