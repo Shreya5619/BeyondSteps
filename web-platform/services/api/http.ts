@@ -15,7 +15,8 @@ import {managePush,notifyJourney,orderStatusMessage,deliverPush,pushConfig} from
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 const routeEvidencePath=process.env.LAMBDA_TASK_ROOT?join(process.env.LAMBDA_TASK_ROOT,'route-evidence.png'):join(process.cwd(),'services/api/route-evidence.png')
-const routeEvidenceImage='data:image/png;base64,'+readFileSync(routeEvidencePath).toString('base64')
+let routeEvidenceImage:string|undefined
+function getRouteEvidenceImage(){return routeEvidenceImage??='data:image/png;base64,'+readFileSync(routeEvidencePath).toString('base64')}
 export type RequestInfo={path:string,method:string,headers:Record<string,string|undefined>,body?:string,actor?:string,admin?:boolean,query?:Record<string,string|undefined>,sourceIp?:string}
 async function presentVenue(e:Engine,v:VenueRecord){if(e.space.startsWith("demo:")&&v.id.startsWith("restaurant-"))v={...v,imageUrl:(await e.db.get(e.key("photos"),v.id))?.data.url};const withMenu={...v,menuItems:menuForVenue(v)};return v.imageKey?{...withMenu,imageUrl:await signedPhotoUrl(v.imageKey)}:withMenu}
 export async function dispatch(db:Store,req:RequestInfo){const requestId=randomUUID()
@@ -40,7 +41,7 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  else if(path==='/admin/route-evidence'&&method==='GET'){
    if(!req.admin)fail(403,'ADMIN_REQUIRED','Administrator access is required to view submitted route evidence.')
    const journey=(await e.raw('7d84eba2-0440-42fd-857d-595c0f2a75a4')).data as any
-   result=[{id:journey.id,title:'Walk to Bengaluru Burrito',venue:'Bengaluru Burrito',distance:journey.distance,evidenceOnly:true,evidenceLabel:'Walker-submitted route and speed details',image:routeEvidenceImage,userScore:journey.userScore,userScoreBreakdown:journey.userScoreBreakdown??[],userProvidedCoordinates:journey.userProvidedCoordinates??[],userProvidedAverageSpeedKmh:journey.userProvidedAverageSpeedKmh,userProvidedPeakSpeedKmh:journey.userProvidedPeakSpeedKmh}]
+   result=[{id:journey.id,title:'Walk to Bengaluru Burrito',venue:'Bengaluru Burrito',distance:journey.distance,evidenceOnly:true,evidenceLabel:'Walker-submitted route and speed details',image:getRouteEvidenceImage(),userScore:journey.userScore,userScoreBreakdown:journey.userScoreBreakdown??[],userProvidedCoordinates:journey.userProvidedCoordinates??[],userProvidedAverageSpeedKmh:journey.userProvidedAverageSpeedKmh,userProvidedPeakSpeedKmh:journey.userProvidedPeakSpeedKmh}]
  }
  else if(path==='/roads/past-routes'&&method==='GET'){result=await pastRoutes(e)}
  else if((path==='/roads/photo'||path==='/merchant/roads/photo')&&method==='GET')result=(await db.get(e.key('roadPhotos#'+hash(e.space+":"+e.user)),z.string().uuid().parse(q.id)))?.data??{}

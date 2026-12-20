@@ -21,6 +21,18 @@ BeyondSteps is a walking-reward platform that turns everyday restaurant visits i
 - **Privacy-aware location sharing** — location sharing with restaurants is optional and journey location data is cleared according to the journey lifecycle.
 - **Responsive experience** — customer journeys use mobile-friendly tabs for Progress & map, Preorder, Report, and Notifications.
 
+## Real field test: preferences generate new routes
+
+These screenshots are from a real BeyondSteps field test. With the same 1 km walking goal, changing the customer's route preference generated a different pedestrian route rather than reusing a static path. The balanced preference used distance, turns, and recent walker feedback; switching to distance and turns produced a shorter route.
+
+**Balanced distance, turns, and recent walker feedback — 2.05 km planned**
+
+![Field test route generated with the balanced distance, turns, and recent walker feedback preference](docs/images/route-preference-field-test-balanced.jpg)
+
+**Distance and turns — 1.34 km planned**
+
+![Field test route regenerated with the distance and turns preference](docs/images/route-preference-field-test-distance-turns.jpg)
+
 ## Customer journey
 
 1. Discover a nearby restaurant, café, or bakery.

@@ -58,6 +58,9 @@
 .heroActions { display: flex; flex-wrap: wrap; gap: 12px; }
 .heroActions button:first-child { background: #d7eea0; color: #123f32; border-color: #d7eea0; }
 .heroActions button:last-child { background: #ffffff12; color: #fff9ec; border-color: #ffffff70; }
+.heroHighlights { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+.heroHighlights span { display: inline-flex; align-items: center; gap: 7px; padding: 7px 11px; border: 1px solid #ffffff45; border-radius: 999px; background: #ffffff12; color: #eff9e5; font-size: 12px; font-weight: 650; }
+.heroHighlights svg { width: 15px; height: 15px; color: #d7eea0; }
 .restaurantStory .heroActions .restaurantSignIn { background: #fff; color: #123f32; border-color: #fff; }
 .heroDevice { width: 100%; max-width: 540px; justify-self: center; filter: drop-shadow(0 24px 28px #0006); transition: transform .45s cubic-bezier(.2,.8,.2,1), filter .45s ease; transform: perspective(1000px) rotateY(0deg) rotateX(0deg) translateY(0); }
 .heroDevice:hover, .heroDevice:focus-visible { transform: perspective(1000px) rotateY(-7deg) rotateX(3deg) translateY(-10px) scale(1.025); filter: drop-shadow(0 34px 34px #0009); }
