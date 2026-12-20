@@ -10,7 +10,7 @@ BeyondSteps is a walking-reward platform that turns everyday restaurant visits i
 - **Real-world rewards** — complete a walking goal, verify arrival, and unlock a coupon at the destination.
 - **Personalized discovery** — search by cuisine, diet, distance, accessibility, offers, and personal preferences.
 - **AI restaurant assistant** — describe what you want naturally and receive matching local recommendations.
-- **Bengaluru restaurant directory** — discover four plant-forward and balanced restaurants with dish descriptions, dietary and allergen notes, serving temperature, price, calories and protein. See the [restaurant catalog guide](Frontend/docs/restaurant-catalog.md) for addresses, source links, nutrition notes and image details.
+- **Bengaluru restaurant directory** — discover four plant-forward and balanced restaurants with dish descriptions, dietary and allergen notes, serving temperature, price, calories and protein. See the [restaurant catalog guide](web-platform/docs/restaurant-catalog.md) for addresses, source links, nutrition notes and image details.
 - **Pedestrian-first routing** — preview walking routes, turn-by-turn cues, route alternatives, ETA, distance, and compass heading.
 - **Live journey progress** — verified GPS distance, remaining walking goal, speed, GPS quality, helpful route guidance, and arrival confirmation.
 - **Optional Wear OS journey tracking** — pair a compatible watch to a signed-in walk, keep recording through a foreground watch service, and sync samples to the same server-verified journey. See the [Wear OS setup guide](wear-os/README.md).
@@ -34,7 +34,7 @@ BeyondSteps is a walking-reward platform that turns everyday restaurant visits i
 
 ## Coupon validity
 
-Coupons have restaurant-configured purchase validity, a route-based walking window, and a separate redemption window after arrival. Reaching the walking quota unlocks the coupon immediately; a fresh location inside the restaurant geofence plus the **Reached** action is required before a redemption code can be issued. See the [Coupon validity and lifecycle guide](docs/coupon-lifecycle.md) for formulas, state transitions, retry rules and notifications.
+Coupons have restaurant-configured purchase validity, a route-based walking window, and a separate redemption window after arrival. Reaching the walking quota unlocks the coupon immediately; a fresh location inside the restaurant geofence plus the **Reached** action is required before a redemption code can be issued. See the [Coupon validity and lifecycle guide](web-platform/docs/coupon-lifecycle.md) for formulas, state transitions, retry rules and notifications.
 
 ## Walking verification strategy
 
@@ -44,7 +44,7 @@ The backend tracks raw displacement, accuracy-filtered displacement, and verifie
 
 Completion uses two independent checks: a configurable confidence score and mandatory reward conditions. Confidence weights are speed consistency 30%, GPS quality 25%, tracking continuity 20%, movement plausibility 15%, and distance/duration consistency 10%. Classifications are Verified at 80–100, Needs additional verification at 60–79, and Not verified below 60. Reaching the verified walking target unlocks the coupon and triggers a celebration plus an opt-in push notification. Live redemption codes remain locked until the customer reaches the restaurant within the coupon deadline and confirms arrival with an accuracy-aware GPS fix; arrival also produces the walk score and route feedback prompt. Prototype demo journeys support route feedback and coupon redemption; the merchant preview and completed coupon clearly label a simulated journey as **DEMO COUPON**.
 
-The customer walking report shows verified distance, GPS quality, movement consistency, continuity, destination verification, score breakdown, and human-readable findings. Admin → Past Routes exposes the complete session metrics, GPS quality and coverage, speed profile, eligibility reasons, destination check, and optional route-version diagnostics. Live GPS trails require the Cognito `beyondsteps-admins` group. Thresholds live in backend `verificationConfig` and are experimental. Demo sessions remain fully explorable, including route feedback and coupon redemption; simulated reward claims are visibly labeled as demo. See [Walking verification and evidence](Frontend/docs/walking-verification.md) for metric definitions, edge-case handling and test coverage.
+The customer walking report shows verified distance, GPS quality, movement consistency, continuity, destination verification, score breakdown, and human-readable findings. Admin → Past Routes exposes the complete session metrics, GPS quality and coverage, speed profile, eligibility reasons, destination check, and optional route-version diagnostics. Live GPS trails require the Cognito `beyondsteps-admins` group. Thresholds live in backend `verificationConfig` and are experimental. Demo sessions remain fully explorable, including route feedback and coupon redemption; simulated reward claims are visibly labeled as demo. See [Walking verification and evidence](web-platform/docs/walking-verification.md) for metric definitions, edge-case handling and test coverage.
 
 ## Restaurant experience
 
@@ -71,7 +71,7 @@ Restaurants can:
 
 ## Technical architecture
 
-The application is a React/Vite PWA with a serverless AWS backend:
+The `web-platform` directory contains the React/Vite PWA and its serverless AWS backend. The backend runs as API Gateway endpoints and AWS Lambda functions rather than a separately hosted server:
 
 ```text
 React PWA
@@ -94,7 +94,7 @@ The browser notification system delivers directly through browser push services 
 Requirements: Node.js, npm, and configured AWS credentials for live AWS integrations.
 
 ```powershell
-cd Frontend
+cd web-platform
 npm install
 npm run dev
 ```
@@ -114,18 +114,18 @@ npm run deploy      # AWS deployment
 Generate VAPID credentials once and retain them for future deployments:
 
 ```powershell
-cd Frontend
+cd web-platform
 node scripts/setup-push.mjs mailto:your-monitored-email@example.com
 npm run deploy
 ```
 
 This creates the gitignored file `.local/push-parameters.json`. Keep it private. Changing the VAPID keys requires users to subscribe again. Production browser push requires HTTPS. Users must explicitly click **Enable notifications** on each browser/device.
 
-See [browser-push.md](docs/browser-push.md) for delivery behavior, platform limits, and the acceptance checklist.
+See [browser-push.md](web-platform/docs/browser-push.md) for delivery behavior, platform limits, and the acceptance checklist.
 
 ## AWS deployment notes
 
-The deployment script packages the application and deploys `infra/template.yaml` through CloudFormation. Production deployments need:
+The deployment script packages the application and deploys `web-platform/infra/template.yaml` through CloudFormation. This provisions the serverless AWS backend and related resources. Production deployments need:
 
 - AWS credentials and the intended AWS region configured.
 - A deployed API and web application.
@@ -136,8 +136,8 @@ The deployment script packages the application and deploys `infra/template.yaml`
 
 ## Documentation
 
-- [Road Intelligence](docs/road-intelligence.md)
-- [AWS architecture](docs/architecture.md)
+- [Road Intelligence](web-platform/docs/road-intelligence.md)
+- [AWS architecture](web-platform/docs/architecture.md)
 
 ## Product principles
 

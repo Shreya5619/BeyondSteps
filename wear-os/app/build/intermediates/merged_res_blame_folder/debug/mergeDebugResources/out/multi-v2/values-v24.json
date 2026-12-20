@@ -1,0 +1,20 @@
+{
+    "logs": [
+        {
+            "outputFile": "com.beyondsteps.watch.app-mergeDebugResources-52:/values-v24/values-v24.xml",
+            "map": [
+                {
+                    "source": "C:\\Users\\Shreya Prasad\\.gradle\\caches\\9.2.0\\transforms\\e026421d1567a1f110fe07b2f3649f12\\workspace\\transformed\\wear-1.3.0\\res\\values-v24\\values-v24.xml",
+                    "from": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endLines": "14",
+                        "endColumns": "12",
+                        "endOffsets": "929"
+                    }
+                }
+            ]
+        }
+    ]
+}

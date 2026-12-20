@@ -29,7 +29,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.guava.await
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -50,8 +50,10 @@ class JourneyService : Service() {
     private var steps = prefs.getLong("steps", 0)
     private var backoffMs = 5000L
     private val stepCallback = object : ExerciseUpdateCallback {
+        override fun onRegistered() = Unit
+        override fun onRegistrationFailed(throwable: Throwable) = Unit
         override fun onExerciseUpdateReceived(update: ExerciseUpdate) {
-            update.latestMetrics.getData(DataType.STEPS_TOTAL).lastOrNull()?.let { steps = it.value.toLong(); prefs.edit().putLong("steps", steps).apply() }
+            update.latestMetrics.getData(DataType.STEPS_TOTAL)?.let { steps = it.total; prefs.edit().putLong("steps", steps).apply() }
         }
         override fun onLapSummaryReceived(lapSummary: ExerciseLapSummary) = Unit
         override fun onAvailabilityChanged(dataType: DataType<*, *>, availability: Availability) = Unit
@@ -61,7 +63,7 @@ class JourneyService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { stopJourney(); return START_NOT_STICKY }
         val session = WatchApi.session() ?: run { stopSelf(); return START_NOT_STICKY }
-        scope.launch { beginExercise(); startLocations(); syncLoop(session) }
+        scope.launch { startLocations(); launch { beginExercise() }; syncLoop(session) }
         return START_STICKY
     }
     private suspend fun beginExercise() {
