@@ -34,8 +34,22 @@
 .welcomeBar strong { display: flex; align-items: center; gap: 10px; font-size: 24px; letter-spacing: -1px; white-space: nowrap; }
 .welcomeBar nav { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 .landing .welcomeBar a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0; font-size: 14px; border-radius: 0; }
-.landing .topSignIn { min-height: 40px; padding: 8px 18px; border: 1px solid #d7eea0; border-radius: 24px; background: #d7eea0; color: #123f32; font-size: 14px; }
-.landing .topSignIn:hover { background: #efffc8; }
+.landing .topSignIn {
+    background: #d7eea0 !important;
+    color: #123f32 !important;
+    border: 1px solid #d7eea0 !important;
+}
+
+.dark .landing .topSignIn,
+.dark .landing .topSignIn:hover {
+    background: #d7eea0 !important;
+    color: #123f32 !important;
+    border-color: #d7eea0 !important;
+}
+
+.landing .topSignIn:hover {
+    background: #efffc8 !important;
+}
 .landingPage > .cinemaHero { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.25fr); align-items: center; gap: clamp(28px, 4vw, 56px); border-top: 0; min-height: 650px; padding-block: clamp(64px, 8vw, 120px); background: #092d29 url('/art/walk.png') center/cover; color: #fff9ec; }
 .heroAtmosphere { position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, #061c1bbd, #092d29ed); }
 .heroCopy { position: relative; transform: translateY(-30px); }

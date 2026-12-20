@@ -42,10 +42,12 @@ export function PreorderPicker({
   menu,
   quantities,
   setQuantities,
+  discountPercent=0,
 }: {
   menu: ReturnType<typeof menuForVenue>;
   quantities: Record<string, number>;
   setQuantities: (value: Record<string, number>) => void;
+  discountPercent?: number;
 }) {
   const [query,search]=useState(""), [diet,filter]=useState(""), [sort,order]=useState(""),
     [limit,show]=useState(8), [selectedOnly,toggle]=useState(false);
@@ -53,6 +55,7 @@ export function PreorderPicker({
   const picked=menu.filter(item=>quantities[item.id]>0);
   const count=picked.reduce((n,item)=>n+quantities[item.id],0);
   const subtotal=picked.reduce((n,item)=>n+item.price*quantities[item.id],0);
+  const preorderSavings=Math.round(subtotal*discountPercent)/100;
   const results=(selectedOnly?picked:menu).filter(item=>
     (!diet||item.diet.some(tag=>tag===diet)) &&
     [item.name,item.description,...item.diet].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
@@ -85,7 +88,8 @@ export function PreorderPicker({
                 {item.diet.join(", ") || "Dietary tags not specified"} ·
                 Allergens: {item.allergens || "Not listed"}
               </small>
-              {(item.calories!==undefined||item.proteinGrams!==undefined||item.isHot)&&<small>{item.isHot?"Served hot · ":""}{item.calories!==undefined?`${item.calories} kcal · `:""}{item.proteinGrams!==undefined?`${item.proteinGrams} g protein`:""}</small>}
+              {(item.calories!==undefined||item.proteinGrams!==undefined||item.isHot)&&<small>{item.isHot?"Served hot · ":""}{item.calories!==undefined?`${item.calories} kcal · `:""}{item.proteinGrams!==undefined?`${item.proteinGrams} g protein`:""}{item.nutritionEstimated?" · Estimated nutrition":""}</small>}
+              {item.nutritionEstimated&&<small>Nutrition figures are prototype estimates per serving; confirm ingredients and allergens with the restaurant.</small>}
             </div>
             <div className="quantity">
               <button
@@ -122,7 +126,7 @@ export function PreorderPicker({
       {results.length>limit && <button type="button" onClick={()=>show(limit+8)}>Show more dishes</button>}
       {picked.length>=20 && <p>Maximum of 20 different dishes per order.</p>}
       {!!count && <div className="basket" role="status">
-        <b>{count} {count===1?"item":"items"} · ₹{subtotal.toFixed(2)} before discount</b>
+        <b>{count} {count===1?"item":"items"} · Menu ₹{subtotal.toFixed(2)}{discountPercent>0?<> · Preorder saves ₹{preorderSavings.toFixed(2)} · Total ₹{(subtotal-preorderSavings).toFixed(2)}</>:""}</b>
         <button type="button" onClick={()=>{reset();toggle(true)}}>Review items</button>
       </div>}
     </section>
@@ -157,6 +161,7 @@ export function Card({ v, o }: { v: VenueRecord; o: Offer }) {
           <Ticket size={14} />
           {o.discountPercent > 0 ? `Up to ${o.discountPercent}% off` : o.deal}
         </span>
+        {(o.preorderDiscountPercent??0)>0&&<small className="preorderPromo">Extra {o.preorderDiscountPercent}% with preorder</small>}
         <button
           className={"heart " + (saved ? "selected" : "")}
           aria-label={(saved ? "Unsave " : "Save ") + v.name}
@@ -534,6 +539,7 @@ export function Detail() {
             menu={menu}
             quantities={quantities}
             setQuantities={setQuantities}
+            discountPercent={offer?.preorderDiscountPercent??0}
           />
     
         </div>
@@ -555,6 +561,7 @@ export function Detail() {
               <span className="goal">
                 <b><Footprints/> {o.targetKm} km walk</b>
                 <small>{o.remaining} left today</small>
+                {(o.preorderDiscountPercent??0)>0&&<small>Extra {o.preorderDiscountPercent}% off with preorder</small>}
                 {o === recommended && <em>Recommended</em>}
                 {o.remaining <= 0 && <small>Sold out for today</small>}
               </span>

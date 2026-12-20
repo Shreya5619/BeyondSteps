@@ -22,7 +22,7 @@ Quota unlock notification → restaurant arrival check → score and feedback
 Admin Past Routes verification report
 ```
 
-The client sends GPS samples. The backend validates timestamps, accuracy, coordinates, and displacement, calculates distances and score, and controls quota unlock, arrival, and reward issuance. The client cannot submit a distance or confidence score. A fresh destination geofence check is required when the customer taps **Reached**. Live reward token creation and redemption use conditional atomic writes. Prototype demo journeys can simulate the full process, collect route feedback, and redeem coupons; the coupon is clearly labeled **DEMO COUPON**. Live route history is available only to Cognito users in the `beyondsteps-admins` group.
+The client sends GPS samples. The backend validates timestamps, accuracy, coordinates, and displacement, calculates distances and score, and controls quota unlock, arrival, and reward issuance. The client cannot submit a distance or confidence score. A fresh destination geofence check is required when the customer taps **Reached**. Live reward token creation and redemption use conditional atomic writes. Prototype demo journeys can simulate the full process, collect route feedback, and redeem coupons; the coupon is clearly labeled **DEMO COUPON**. Past route history is publicly viewable, including persisted GPS tracks and verification details.
 
 ## Distance accounting
 
@@ -76,7 +76,7 @@ Admin → **Past Routes** exposes the persisted verification details for each co
 - Confidence score and weighted components, classification, destination distance and geofence radius, proximity, movement plausibility, distance consistency, findings, and eligibility outcome.
 - Route versions and route adherence as optional diagnostics, with each GPS sample tied to the route version active at capture. Route adherence never affects the score.
 
-The report is served by `/roads/past-routes` and returns the latest 100 completed sessions. GPS tracks and findings are persisted with the journey in DynamoDB. The AWS SAM template provisions the table and Cognito administrator group; the API handler checks the group claim before returning live GPS trails. Demo history stays within its selected demo workspace. Older records may not contain fields introduced by newer verification versions.
+The report is served publicly by `/public/roads/past-routes` and returns the latest 100 completed sessions. GPS tracks and findings are persisted with the journey in DynamoDB. Demo history stays within its selected demo workspace for other road intelligence views. Older records may not contain fields introduced by newer verification versions.
 
 ## Current limits and calibration
 

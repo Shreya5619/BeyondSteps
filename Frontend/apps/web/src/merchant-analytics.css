@@ -42,5 +42,23 @@
 .monthlyChart{height:174px}
 .monthlyChart .chartBars{height:136px}
 .analyticsFootnote{margin:15px 2px 0}
+.sampleDashboard{display:grid;gap:20px;margin:18px 0 32px}
+.sampleDashboard>.slab{min-width:0}
+.sampleDashboard .sampleIntro{grid-template-columns:minmax(150px,250px) minmax(0,1fr);border:1px solid var(--edge);background:linear-gradient(135deg,var(--highlight),var(--panel));box-shadow:0 14px 34px #00000010}
+.sampleDashboard .sampleIntro img{min-height:200px;object-fit:cover}
+.sampleDashboard .sampleIntro h2{font-size:clamp(25px,3vw,36px)}
+.sampleDashboard .sampleIntro p:last-child{color:var(--muted);max-width:600px}
+.sampleDashboard .demoPerformance>h2,.sampleDashboard .demoQueue>h2{margin:0 0 4px}
+.sampleDashboard .demoPerformance>p,.sampleDashboard .demoQueue>p{margin:0;color:var(--muted)}
+.sampleDashboard .demoPerformance .merchantAnalytics{margin:20px 0 0;box-shadow:none}
+.sampleDashboard .metrics{margin:18px 0 0}
+.demoAnalytics .analyticsKicker{color:var(--orange)}
+.demoAnalytics .livePill i{background:var(--orange);box-shadow:0 0 0 4px color-mix(in srgb,var(--orange) 18%,transparent)}
+.sampleDashboard .demoQueue .row{align-items:center}
+.demoQueue .row p{margin:5px 0 0;color:var(--muted)}
+.demoStatus{padding:5px 9px;border:1px solid var(--edge);border-radius:999px;color:var(--green);font-size:12px;font-weight:700;white-space:nowrap}
+.demoCouponResults>.textLink{display:none}
+.demoCouponResults:after{content:"Sample campaign data · Demo dashboard is read only.";display:block;margin-top:12px;color:var(--muted);font-size:12px}
+@media(max-width:720px){.sampleDashboard .sampleIntro{grid-template-columns:1fr}.sampleDashboard .sampleIntro img{height:170px;min-height:0}.sampleDashboard .sampleIntro>div{padding:18px}.sampleDashboard .metrics{gap:8px}}
 @media(max-width:760px){.analyticsGrid{grid-template-columns:1fr}.monthReport{grid-column:auto;grid-row:auto}.monthTrend{grid-column:auto}}
 @media(max-width:540px){.merchantAnalytics{padding:15px;margin-inline:-4px}.analyticsHeading{display:block}.livePill{margin-top:12px}.funnelMetrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.funnelMetric{min-height:108px;padding:12px}.funnelMetric strong{font-size:30px}.analyticsPanel{padding:14px}.chartLegend{gap:8px}.chartLegend span{font-size:9px}}

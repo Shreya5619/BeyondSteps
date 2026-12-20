@@ -1,11 +1,12 @@
 import {recommend} from './recommendations'
+import {askProjectDocs} from './project-assistant'
 import {feedback,intelligence,pastRoutes} from './roads'
 import {z} from 'zod'
 import {randomUUID} from 'node:crypto'
 import {Engine,Problem,customerView,hash,fail,fixSchema,write} from './engine'
 import {member,publish,redeem,dashboard,venueId,registerRestaurant,restaurantProfiles,updateRestaurant,updateRestaurantMenu,deleteRestaurant} from './merchant'
 import {conditions,route} from './providers'
-import {venues,menuForVenue,type VenueRecord} from '../../packages/contracts/catalog'
+import {venues,menuForVenue,initialOffers,type VenueRecord} from '../../packages/contracts/catalog'
 import {CloudStore,type Store} from './store'
 import {signedPhotoUrl,uploadRestaurantPhoto} from './photos'
 import {runNotifications} from './notifications'
@@ -14,10 +15,11 @@ export type RequestInfo={path:string,method:string,headers:Record<string,string|
 async function presentVenue(e:Engine,v:VenueRecord){if(e.space.startsWith("demo:")&&v.id.startsWith("restaurant-"))v={...v,imageUrl:(await e.db.get(e.key("photos"),v.id))?.data.url};const withMenu={...v,menuItems:menuForVenue(v)};return v.imageKey?{...withMenu,imageUrl:await signedPhotoUrl(v.imageKey)}:withMenu}
 export async function dispatch(db:Store,req:RequestInfo){const requestId=randomUUID()
  try{if(req.method==='OPTIONS')return {statusCode:204,body:''}
- const [,scope,...parts]=req.path.split('/');const path='/'+parts.join('/'),demo=scope==='demo'
- if(!demo&&scope!=='live')fail(404,'NOT_FOUND','Unknown API.')
+ const [,scope,...parts]=req.path.split('/');const path='/'+parts.join('/'),demo=scope==='demo',publicRead=scope==='public'
+ if(!demo&&scope!=='live'&&scope!=='public')fail(404,'NOT_FOUND','Unknown API.')
+ if(publicRead&&(path!=='/roads/past-routes'||req.method!=='GET'))fail(404,'NOT_FOUND','Unknown API.')
  const room=req.headers['x-demo-room'];if(demo&&!z.string().uuid().safeParse(room).success)fail(400,'ROOM_REQUIRED','Open a demo workspace first.')
- const actor=demo?(req.headers['x-demo-role']==='merchant'?'counter':'guest'):req.actor
+ const actor=publicRead?'public':demo?(req.headers['x-demo-role']==='merchant'?'counter':'guest'):req.actor
  if(!actor)fail(401,'SIGN_IN','Sign in to continue.')
  const e=new Engine(db,demo?'demo:'+room:'live',actor),method=req.method
  if((req.body?.length??0)>(path.endsWith('/feedback')?115000:path==='/merchant/photo'?7000000:demo&&path==='/merchant/signup'?196000:16000))fail(413,'TOO_LARGE','Request too large.')
@@ -27,9 +29,10 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  else if(pieces[1]==='notifications'&&method==='POST')result=await managePush(e,id,input)
  else if((path==='/roads'||path==='/merchant/roads')&&method==='GET')result=await intelligence(e)
  else if(path==='/assistant/recommendations'&&method==='POST')result=await recommend(e,input)
- else if(path==='/roads/past-routes'&&method==='GET'){if(!demo&&!req.admin)fail(403,'ADMIN_REQUIRED','Admin access is required to view GPS route history.');result=await pastRoutes(e)}
+ else if(path==='/admin/assistant'&&method==='POST'){if(!demo&&!req.admin)fail(403,'ADMIN_REQUIRED','Admin access is required to ask the project assistant.');result=await askProjectDocs(input)}
+ else if(path==='/roads/past-routes'&&method==='GET'){if(!publicRead&&!demo&&!req.admin)fail(403,'ADMIN_REQUIRED','Admin access is required to view GPS route history.');result=await pastRoutes(e)}
  else if((path==='/roads/photo'||path==='/merchant/roads/photo')&&method==='GET')result=(await db.get(e.key('roadPhotos#'+hash(e.space+":"+e.user)),z.string().uuid().parse(q.id)))?.data??{}
- else if(path==='/venues'&&method==='GET'){const rows=await db.list('catalog#venues'),existing=new Set(rows.map(r=>r.sk)),missing=venues.filter(v=>!existing.has(v.id));if(missing.length)await db.commit(missing.map(v=>write('catalog#venues',v.id,undefined,v)));const records=await db.list('catalog#venues');result=await Promise.all(records.map(r=>r.data as VenueRecord).filter(v=>!q.area||v.area===q.area).map(v=>presentVenue(e,v)))}
+ else if(path==='/venues'&&method==='GET'){const rows=await db.list('catalog#venues'),byId=new Map(rows.map(r=>[r.sk,r])),currentIds=new Set(venues.map(v=>v.id)),retired=new Set(['rye','kettle']),changes:any[]=[];for(const v of venues){const row=byId.get(v.id);if(!row||JSON.stringify(row.data)!==JSON.stringify(v))changes.push(write('catalog#venues',v.id,row,v))}for(const id of retired){const row=byId.get(id);if(row)changes.push(write('catalog#venues',id,row))}if(changes.length&&!await db.commit(changes))fail(409,'CATALOG_BUSY','Restaurant catalog is updating. Reload and try again.');const offerRows=await db.list(e.key('offers')),offersById=new Map(offerRows.map(r=>[r.sk,r]));const offerChanges:any[]=[];for(const v of venues)for(const offer of initialOffers(v)){const row=offersById.get(offer.id);if(row){const stored=row.data as typeof offer;if(stored.title!==offer.title||stored.venue!==offer.venue)offerChanges.push(write(e.key('offers'),offer.id,row,{...stored,title:offer.title,venue:offer.venue,terms:offer.terms}))}}for(const row of offerRows){const stored=row.data as {venue?:string};if(retired.has(stored.venue??''))offerChanges.push(write(e.key('offers'),row.sk,row))}if(offerChanges.length&&!await db.commit(offerChanges))fail(409,'CATALOG_BUSY','Restaurant offers are updating. Reload and try again.');const records=await db.list('catalog#venues');result=await Promise.all(records.map(r=>r.data as VenueRecord).filter(v=>currentIds.has(v.id)||v.id.startsWith('restaurant-')).filter(v=>!q.area||v.area===q.area).map(v=>presentVenue(e,v)))}
  else if(path==='/leaderboard/weekly'&&method==='GET'){
    const day=86400000,local=new Date(e.now()+19800000)
    local.setUTCHours(0,0,0,0)
@@ -75,7 +78,7 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  else if(path==='/merchant/profile'&&method==='GET'){result={profiles:await Promise.all((await restaurantProfiles(e)).map(v=>presentVenue(e,v)))}}
  else if(pieces[1]==='merchant'){const venue=venueId.parse(input.venue??q.venue);await member(e,venue)
  if(path==='/merchant/dashboard'&&method==='GET')result=await dashboard(e,venue)
- else if(path==='/merchant/orders'&&method==='GET'){const refs=await db.list(e.key('visits#'+venue));const list=await Promise.all(refs.map(async r=>{await e.expire(r.sk);return (await e.raw(r.sk)).data}));result=await Promise.all(list.filter(j=>(j.order&&q.shared!=='true')||(j.share&&j.state==='active')).sort((a,b)=>b.created-a.created).map(async j=>{const location=j.state==='active'&&j.share&&j.last?{lat:j.last.lat,lon:j.last.lon,time:j.last.time}:null;const progress=location?await route(e,venue,{lat:location.lat,lon:location.lon}):null;const eta=progress?(progress as any).durationSeconds??progress.distance/1.33:null;return {id:j.id,order:j.order,state:j.state,location,locationShared:j.state==='active'&&!!j.share,route:progress,etaMinutes:eta?Math.max(1,Math.ceil(eta/60)):null}}))}
+ else if(path==='/merchant/orders'&&method==='GET'){const refs=await db.list(e.key('visits#'+venue));const list=await Promise.all(refs.map(async r=>{await e.expire(r.sk);return (await e.raw(r.sk)).data}));result=await Promise.all(list.filter(j=>(j.order&&q.shared!=='true')||(j.share&&['active','available'].includes(j.state)&&!j.arrivedAt)).sort((a,b)=>b.created-a.created).map(async j=>{const location=['active','available'].includes(j.state)&&!j.arrivedAt&&j.share&&j.last?{lat:j.last.lat,lon:j.last.lon,time:j.last.time}:null;const progress=location?await route(e,venue,{lat:location.lat,lon:location.lon}):null;const eta=progress?(progress as any).durationSeconds??progress.distance/1.33:null;return {id:j.id,order:j.order?{...j.order,preorderDiscountPercent:j.preorderDiscountPercent??0}:undefined,state:j.state,location,locationShared:['active','available'].includes(j.state)&&!j.arrivedAt&&!!j.share,route:progress,etaMinutes:eta?Math.max(1,Math.ceil(eta/60)):null}}))}
  else if(path==='/merchant/orders'&&method==='POST'){const status=z.enum(['Preparing','Ready','Collected']).parse(input.status),orderId=z.string().uuid().parse(input.id);result=await e.atomic(async()=>{const r=await e.raw(orderId),j=r.data;if(j.venue!==venue||!j.order)fail(404,'ORDER','Order unavailable.');if(['cancelled','expired'].includes(j.state)||j.expires<=e.now()&&j.state!=='used')fail(409,'CLOSED','Order closed.');if(j.order.status===status)return [true,[]];if(({Preparing:'Placed',Ready:'Preparing',Collected:'Ready'})[status]!==j.order.status)fail(409,'STATUS','Refresh the order before updating.');return [true,[write(r.pk,r.sk,r,{...j,order:{...j.order,status}})]]});if(!demo){const row=await e.raw(orderId),j=row.data;try{await deliverPush(db,j.user,orderStatusMessage(j,status,e.now()),`order:${orderId}:${status}`,e.now())}catch{console.warn('Order status notification pending; scheduled retry is not configured for order updates.')}}}
  else if(path==='/merchant/offers'&&method==='POST')result=await publish(e,input)
  else if(path==='/merchant/offers/archive'&&method==='POST'){

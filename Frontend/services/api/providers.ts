@@ -3,6 +3,10 @@ import {GeoRoutesClient,CalculateRoutesCommand,type CalculateRoutesCommandInput}
 import {venues,metres} from '../../packages/contracts/catalog'
 import {Engine,write,fail} from './engine'
 const endpoints=['https://api.open-meteo.com/v1/forecast?current=temperature_2m','https://air-quality-api.open-meteo.com/v1/air-quality?current=us_aqi']
+// Route providers return durations optimized for their routing model, which can
+// be wildly optimistic for a pedestrian walk. Keep the displayed and persisted
+// ETA tied to route distance at a steady 4.8 km/h walking pace.
+const walkingDurationSeconds=(distance:number)=>Math.round(distance/1.33)
 export async function conditions(e:Engine,area:string){const v=venues.find(v=>v.area===area)??venues[0]
  if(e.space.startsWith('demo:'))return {temp:18,aqi:48,time:null,source:'Simulated winter conditions',stale:false}
  const row=await e.db.get('conditions',v.area),now=e.now()
@@ -18,7 +22,7 @@ export async function route(e:Engine,venue:string,from:{lat:number,lon:number},t
 
  async function calculate(via?:number[][]){
   const points=via?[origin,...via,destination]:[origin,destination]
-  if(simulated){const distance=points.slice(1).reduce((sum,p,i)=>sum+metres({lon:p[0],lat:p[1]},{lon:points[i][0],lat:points[i][1]}),0);const result={distance,line:points,source:'Simulated route',durationSeconds:Math.round(distance/1.35),steps:[{instruction:'Head toward the restaurant',distance}]};console.log('[CalculateRoutes] simulated response',JSON.stringify(result));return result}
+  if(simulated){const distance=points.slice(1).reduce((sum,p,i)=>sum+metres({lon:p[0],lat:p[1]},{lon:points[i][0],lat:points[i][1]}),0);const result={distance,line:points,source:'Simulated route',durationSeconds:walkingDurationSeconds(distance),steps:[{instruction:'Head toward the restaurant',distance}]};console.log('[CalculateRoutes] simulated response',JSON.stringify(result));return result}
   const request:CalculateRoutesCommandInput={Origin:origin,Destination:destination,Waypoints:via?.map(Position=>({Position})),TravelMode:'Pedestrian',TravelStepType:'TurnByTurn',LegGeometryFormat:'Simple',LegAdditionalFeatures:['Summary']}
 
   const response=await new GeoRoutesClient({}).send(new CalculateRoutesCommand(request))
@@ -27,7 +31,8 @@ export async function route(e:Engine,venue:string,from:{lat:number,lon:number},t
   if(!legs?.length||legs.some(l=>!l.Geometry?.LineString||l.Geometry.LineString.length<2||l.PedestrianLegDetails?.Summary?.Overview?.Distance===undefined))throw Error('Missing walking route geometry')
   const line=legs.flatMap(l=>l.Geometry!.LineString!)
   const details=legs.map(l=>l.PedestrianLegDetails!);const steps=details.flatMap(d=>d.TravelSteps??[]).map(s=>({instruction:s.Instruction??'',distance:s.Distance??0,durationSeconds:s.Duration??0,type:s.Type,direction:s.TurnStepDetails?.SteeringDirection??s.KeepStepDetails?.SteeringDirection??s.RoundaboutExitStepDetails?.SteeringDirection}));
-  return {distance:legs.reduce((n,l)=>n+l.PedestrianLegDetails!.Summary!.Overview!.Distance!,0),durationSeconds:details.reduce((n,d)=>n+(d.Summary?.Overview?.Duration??0),0),line,steps,source:'Amazon Location pedestrian route'}
+  const distance=legs.reduce((n,l)=>n+l.PedestrianLegDetails!.Summary!.Overview!.Distance!,0)
+  return {distance,durationSeconds:walkingDurationSeconds(distance),line,steps,source:'Amazon Location pedestrian route'}
  }
  try{let best=await calculate();const target=(targetKm??0)*1000
   if(targetKm===undefined)return {...best,targetKm,meetsTarget:true}

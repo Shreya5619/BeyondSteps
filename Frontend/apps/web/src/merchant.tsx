@@ -160,8 +160,8 @@ function campaignState(o:Offer){
   if(o.start>Date.now())return "Scheduled";
   return o.remaining?"Active":"Sold out today";
 }
-function CouponResults({rows}:{rows:Stats[]}){
-  return <section className="couponResults">
+function CouponResults({rows,demoView=false}:{rows:Stats[],demoView?:boolean}){
+  return <section className={'couponResults'+(demoView?' demoCouponResults':'')}>
     <h2>Coupon performance</h2>
     <p>All-time results by campaign. Stock resets daily at midnight IST.</p>
     {rows.length===0 && <p>No campaigns yet.</p>}
@@ -179,7 +179,7 @@ function CouponResults({rows}:{rows:Stats[]}){
 }
 const date = (n: number) => new Date(n+19800000).toISOString().slice(0, 10);
 const istKey=(n:number)=>new Date(n+19800000).toISOString().slice(0,10);
-function DashboardAnalytics({rows}:{rows:Stats[]}){
+function DashboardAnalytics({rows,demoView=false}:{rows:Stats[],demoView?:boolean}){
   const now=Date.now(),today=istKey(now),monthKey=today.slice(0,7);
   const events={
     booked:rows.flatMap(r=>r.reservationTimes??[]),
@@ -197,8 +197,8 @@ function DashboardAnalytics({rows}:{rows:Stats[]}){
   const monthMax=Math.max(1,...months.flatMap(m=>[m.booked,m.started,m.completed,m.redeemed]));
   const funnel=[['Coupons booked',todayCounts.booked,'booked'],['Started walking',todayCounts.started,'started'],['Walks completed',todayCounts.completed,'completed'],['Redeemed',todayCounts.redeemed,'redeemed']] as const;
   const legend=[['Booked','booked'],['Started','started'],['Completed','completed'],['Redeemed','redeemed']] as const;
-  return <section className="merchantAnalytics">
-    <div className="analyticsHeading"><div><span className="analyticsKicker">LIVE PERFORMANCE · IST</span><h2>Today’s customer journey</h2><p>Track coupons from booking through arrival and redemption.</p></div><span className="livePill"><i/> Updated every 15 sec</span></div>
+  return <section className={'merchantAnalytics'+(demoView?' demoAnalytics':'')}>
+    <div className="analyticsHeading"><div><span className="analyticsKicker">{demoView?'SAMPLE PERFORMANCE · IST':'LIVE PERFORMANCE · IST'}</span><h2>Today’s customer journey</h2><p>Track coupons from booking through arrival and redemption.</p></div><span className="livePill"><i/>{demoView?'Illustrative sample':'Updated every 15 sec'}</span></div>
     <div className="funnelMetrics">{funnel.map(([label,value,tone],i)=><article className={'funnelMetric '+tone} key={label}><small>{label}</small><strong>{value}</strong><span>{i===0?'Today':`${todayCounts.booked?Math.round(value*100/todayCounts.booked):0}% of today’s bookings`}</span></article>)}</div>
     <div className="analyticsGrid">
       <article className="analyticsPanel"><div className="analyticsPanelHead"><div><h3>Weekly coupon distribution</h3><p>Daily funnel activity · last 7 days</p></div><span className="chartRange">7 DAYS</span></div>
@@ -235,6 +235,7 @@ function Campaigns({
     capacity: 20,
     targetKm: 1,
     validityDays: 7,
+    preorderDiscountPercent: 0,
     start: date(Date.now()),
     end: date(Date.now() + 30 * 86400000),
     status: "active",
@@ -252,12 +253,12 @@ function Campaigns({
         <div className="row" key={o.id}>
           <span>
             <b>{o.title} · {o.targetKm} km · {o.deal}</b><br/>
-            {campaignState(o)} · {o.remaining} / {o.capacity} left today<br/>
+            {campaignState(o)} · {o.remaining} / {o.capacity} left today{o.preorderDiscountPercent?<> · Extra {o.preorderDiscountPercent}% with preorder</>:null}<br/>
             <small>{o.start?date(o.start):"Always available"} – {date(o.end-1)} · {o.used} redeemed</small>
           </span>
           <button
             onClick={() => {
-              set({ ...o, validityDays:o.validityDays??7, start: date(o.start), end: date(o.end-1) });
+              set({ ...o, validityDays:o.validityDays??7, preorderDiscountPercent:o.preorderDiscountPercent??0, start: date(o.start), end: date(o.end-1) });
               editor.current?.scrollIntoView({block:"center"});
               setPreview(false);
             }}
@@ -326,6 +327,12 @@ function Campaigns({
           </select>
           <small>Offer dates control when customers can reserve it. Coupon validity starts separately when each customer reserves.</small>
         </label>
+        <label>Extra discount for preordering
+          <select value={f.preorderDiscountPercent??0} onChange={e=>{set({...f,preorderDiscountPercent:Number(e.target.value)});setPreview(false)}}>
+            {[0,5,10,15,20,25,30,35,40,45,50].map(percent=><option key={percent} value={percent}>{percent===0?"No extra discount":`${percent}% off preorder`}</option>)}
+          </select>
+          <small>Applied to menu items ordered before arrival, in addition to this coupon’s reward.</small>
+        </label>
         <label>
           Status
           <select
@@ -364,7 +371,7 @@ function Campaigns({
             {f.title} · {f.deal}
           </h3>
           <p>
-            {f.terms} · {f.targetKm} km · {f.capacity} coupons per day · Valid for {f.validityDays??7} days from purchase · {f.status}
+            {f.terms} · {f.targetKm} km · {f.capacity} coupons per day · Valid for {f.validityDays??7} days from purchase · {f.preorderDiscountPercent?`Extra ${f.preorderDiscountPercent}% with preorder · `:""}{f.status}
           </p>
           <button
             className="warm"
@@ -495,11 +502,15 @@ function Orders({ venue, overview=false }: { venue: string; overview?:boolean })
             Ready: "Collected",
           } as Record<string, string>
         )[j.order.status];
+        const preorderSubtotal=j.order?.items.reduce((sum:number,item:any)=>sum+item.price*item.quantity,0)??0;
+        const preorderPercent=j.order?.preorderDiscountPercent??0;
+        const preorderSavings=Math.round(preorderSubtotal*preorderPercent)/100;
         return (
           <article className="row" key={j.id}>
             <div style={{width:"100%"}}>
               <b>{j.order ? j.order.items.map((item: any) => `${item.name} × ${item.quantity}`).join(", ") : "Incoming walker #"+j.id.slice(0,8)}</b>
               {j.order && <p>#{j.id.slice(0, 8)} · Cooking stage: <b>{j.order.status}</b> · {j.state}</p>}
+              {j.order&&preorderPercent>0&&<p>Menu ₹{preorderSubtotal.toFixed(2)} · Preorder discount {preorderPercent}% (−₹{preorderSavings.toFixed(2)}) · Estimated total ₹{(preorderSubtotal-preorderSavings).toFixed(2)}</p>}
               {j.location && (
                 <a
                   href={
@@ -514,8 +525,8 @@ function Orders({ venue, overview=false }: { venue: string; overview?:boolean })
                 </a>
               )}
               {!j.location && j.locationShared && <p>Sharing is on. Waiting for a precise GPS reading from the walker; the restaurant is shown on the map in the meantime.</p>}
-              {!j.locationShared && j.state==="active" && <p>Location sharing is off.</p>}
-              {j.locationShared && j.state==="active" && <Suspense fallback={<p>Loading map…</p>}>
+              {!j.locationShared && ["active","available"].includes(j.state) && <p>Location sharing is off.</p>}
+              {j.locationShared && ["active","available"].includes(j.state) && <Suspense fallback={<p>Loading map…</p>}>
                 <Atlas items={restaurant.value?[restaurant.value]:[]} line={j.location && !j.route?.unavailable?j.route?.line:undefined} position={j.location ?? undefined}/>
               </Suspense>}
               {j.etaMinutes && <p>Estimated arrival: {j.etaMinutes} minutes</p>}
@@ -1030,43 +1041,21 @@ export function RestaurantSignup() {
   );
 }
 function SampleDashboard() {
-  const campaigns = [
-    {goal:"1 km",deal:"5% off",reserved:38,used:32},
-    {goal:"2 km",deal:"7% off",reserved:34,used:29},
-    {goal:"4 km",deal:"10% off",reserved:24,used:15},
+  const now=Date.now(),day=86400000;
+  const events=(count:number)=>Array.from({length:count},(_,i)=>now-Math.round(i*179/Math.max(1,count-1))*day-(i%12)*3600000);
+  const rows:Stats[]=[
+    {id:'sample-1km',venue:'demo-restaurant',title:'Everyday walk',deal:'5% off',terms:'Sample dashboard campaign',capacity:50,remaining:17,start:now-30*day,end:now+30*day,status:'active',targetKm:1,discountPercent:5,validityDays:7,used:31,reservations:43,arrivals:38,reservationTimes:events(43),startedTimes:events(39),completedTimes:events(35),redeemedTimes:events(31),preorders:24,placed:4,preparing:3,ready:2,sharedWalkers:2,totalWalkDistance:62400,avgDistanceLeft:0.42},
+    {id:'sample-2km',venue:'demo-restaurant',title:'Neighbourhood explorer',deal:'7% off',terms:'Sample dashboard campaign',capacity:40,remaining:14,start:now-30*day,end:now+30*day,status:'active',targetKm:2,discountPercent:7,validityDays:7,used:18,reservations:29,arrivals:24,reservationTimes:events(29),startedTimes:events(26),completedTimes:events(22),redeemedTimes:events(18),preorders:13,placed:2,preparing:2,ready:1,sharedWalkers:1,totalWalkDistance:58100,avgDistanceLeft:0.58},
+    {id:'sample-4km',venue:'demo-restaurant',title:'Long walk reward',deal:'10% off',terms:'Sample dashboard campaign',capacity:30,remaining:16,start:now-30*day,end:now+30*day,status:'active',targetKm:4,discountPercent:10,validityDays:7,used:10,reservations:19,arrivals:14,reservationTimes:events(19),startedTimes:events(17),completedTimes:events(15),redeemedTimes:events(10),preorders:8,placed:1,preparing:1,ready:1,sharedWalkers:1,totalWalkDistance:49600,avgDistanceLeft:0.76}
   ];
-  return <section className="sampleDashboard">
-    <div className="sampleIntro">
-      <img src="/art/coffee.jpg" alt=""/>
-      <div>
-        <span className="eyebrow"><Sparkles/> Demo restaurant · Read only</span>
-        <h2>Ember &amp; Oak</h2>
-        <p>Indiranagar · Café</p>
-        <p>Sample figures for today. Your restaurant data stays separate.</p>
-      </div>
-    </div>
-    <div className="metrics">
-      {[["Reservations","96"],["Redemptions","76"],["Conversion","79%"],["Preorders","42"],["Distance walked","158 km"]].map(([label,value])=>
-        <div key={label}><small>{label}</small><strong>{value}</strong></div>)}
-    </div>
-    <div className="sampleColumns">
-      <section className="slab">
-        <h2>Coupon performance</h2>
-        {campaigns.map(c=><div key={c.goal} className="sampleLine">
-          <strong>{c.goal} · {c.deal}</strong>
-          <progress aria-label={c.goal+" redemptions"} max={c.reserved} value={c.used}/>
-          <small>{c.used} redeemed out of {c.reserved} reserved</small>
-        </div>)}
-      </section>
-      <section className="slab">
-        <h2>Kitchen queue</h2>
-        {[["#1042","Cardamom flat white","Ready","2 min"],["#1043","Filter coffee × 2","Preparing","6 min"],["#1044","Coffee and cookie","Placed","12 min"]].map(([id,item,status,eta])=>
-          <div key={id} className="sampleLine">
-            <strong>{id} · {item}</strong>
-            <small>{status} · Walker arrives in {eta}</small>
-          </div>)}
-      </section>
-    </div>
+  const metrics=[['Reservations','91'],['GPS arrivals','76'],['Redemptions','59'],['Conversion','65%'],['Preorders','45'],['Cooking now','6'],['Ready for pickup','4'],['Shared live walkers','4'],['Distance walked','170.10 km']];
+  const queue=[['#2041','Garden grain bowl × 2','Preparing','4 min'],['#2042','Pumpkin soup','Ready','2 min'],['#2043','Paneer bowl + salad','Placed','8 min']];
+  return <section className="sampleDashboard" aria-label="Demo restaurant dashboard">
+    <div className="sampleIntro"><img src="/art/soup.jpg" alt=""/><div><span className="eyebrow"><Sparkles/> DEMO DATA · READ ONLY</span><h2>Demo Restaurant</h2><p>Bengaluru · Sample restaurant profile</p><p>All dashboard activity below is illustrative sample data; nothing is saved or changed.</p></div></div>
+    <section className="slab demoPerformance"><h2>Restaurant performance</h2><p>Sample customer funnel and campaign activity</p><DashboardAnalytics rows={rows} demoView/></section>
+    <section className="slab"><h2>Restaurant activity</h2><div className="metrics">{metrics.map(([label,value])=><div key={label}><small>{label}</small><strong>{value}</strong></div>)}</div></section>
+    <section className="slab demoQueue"><h2>Shared walkers and preorder queue</h2><p>Sample live activity · no real customer data</p>{queue.map(([id,item,status,eta])=><article className="row" key={id}><div><strong>{id} · {item}</strong><p>{status} · Estimated walker arrival in {eta}</p></div><span className="demoStatus">{status}</span></article>)}</section>
+    <CouponResults rows={rows} demoView/>
   </section>
 }
 

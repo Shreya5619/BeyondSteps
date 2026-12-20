@@ -12,11 +12,13 @@ export const demo=!auth||sessionStorage.getItem('mode')!=='live'
 export async function api<T=any>(path:string,body?:unknown,requestId?:string,method?:string):Promise<T>{
  const headers:Record<string,string>={'Content-Type':'application/json'}
  const adminPage=location.pathname.startsWith('/admin')
- const useDemoApi=demo
+ const publicPastRoutes=path==='/roads/past-routes'
+ const useDemoApi=demo&&!publicPastRoutes
  if(useDemoApi){headers['x-demo-room']=room;headers['x-demo-role']=adminPage?'admin':location.pathname.startsWith('/merchant')?'merchant':'customer'}
- else{const u=await auth!.getUser();if(!u||u.expired)throw Error('Sign in again from Profile.');headers.Authorization='Bearer '+u.access_token}
+ else if(!publicPastRoutes){const u=await auth!.getUser();if(!u||u.expired)throw Error('Sign in again from Profile.');headers.Authorization='Bearer '+u.access_token}
  if(requestId)headers['idempotency-key']=requestId
- const r=await fetch((config?.api??'/api')+'/'+(useDemoApi?'demo':'live')+path,{method:method??(body===undefined?'GET':'POST'),headers,body:body===undefined?undefined:JSON.stringify(body)})
+ const scope=publicPastRoutes?'public':useDemoApi?'demo':'live'
+ const r=await fetch((config?.api??'/api')+'/'+scope+path,{method:method??(body===undefined?'GET':'POST'),headers,body:body===undefined?undefined:JSON.stringify(body)})
  if(!r.ok){const error=await r.json().catch(()=>({}));throw Error(error.message??'Service unavailable. Try again.')}return r.json()
 }
 export function useData<T=any>(path:string|null){const [value,set]=useState<T>(),[error,setError]=useState(''),[version,bump]=useState(0)

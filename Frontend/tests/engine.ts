@@ -28,9 +28,9 @@ test('coupon validity snapshots, ETA window, cancellation retry and arrival rede
  await db.commit([{pk:e.key('offers'),sk:offer.id,before:0,data:{...offer,start:now-1000,end:now+30*86400000,validityDays:14}}])
  const id=await e.reserve('ember-1km','walk','purchase'),purchased=(await e.raw(id)).data
  assert.equal(purchased.purchaseExpiresAt,now+14*86400000)
- assert.equal(journeyValidityMinutes(10),60);assert.equal(journeyValidityMinutes(25),80);assert.equal(journeyValidityMinutes(45),120)
+ assert.equal(journeyValidityMinutes(10),140);assert.equal(journeyValidityMinutes(25),170);assert.equal(journeyValidityMinutes(45),210)
  now+=1000;await e.change(id,'start',{estimatedWalkingMinutes:25,plannedDistance:2000})
- const started=(await e.raw(id)).data;assert.equal(started.journeyExpiresAt,now+80*60000);assert.equal(started.purchaseExpiresAt,purchased.purchaseExpiresAt)
+ const started=(await e.raw(id)).data;assert.equal(started.journeyExpiresAt,now+170*60000);assert.equal(started.purchaseExpiresAt,purchased.purchaseExpiresAt)
  await e.release(id,'cancelled');assert.equal((await e.raw(id)).data.state,'reserved')
  now+=1000;await e.change(id,'retry',{});await e.change(id,'simulate',{});await e.change(id,'complete',null)
  const arrived=(await e.raw(id)).data;assert.equal(arrived.redemptionExpiresAt,now+60*60000);assert.equal(arrived.expires,arrived.redemptionExpiresAt)

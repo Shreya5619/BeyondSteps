@@ -39,18 +39,20 @@
   .stepActions {flex-direction:column-reverse}
 }
 :root {
-  --bg: #0b241e;
-  --panel: #14352c;
-  --panel2: #204438;
-  --edge: #446457;
-  --fg: #fff9ec;
-  --muted: #c1d5c9;
-  --green: #a4e2bb;
-  --orange: #ffab74;
-  --nav: rgba(11,36,30,.96);
-  --primary:#f9e9c7;
-  --on-primary:#113e32;
-  --highlight:#364d36;
+  --bg: #101817;
+  --panel: #182321;
+  --panel2: #202e2a;
+  --edge: #34443e;
+  --fg: #edf5ef;
+  --muted: #b2c2b8;
+  --green: #a8dfbd;
+  --orange: #ffb17d;
+  --nav: rgba(16,24,23,.94);
+  --primary:#c3e8ce;
+  --on-primary:#17392c;
+  --highlight:#293a32;
+  --shadow: 0 18px 48px #0005;
+  --focus: #a8dfbd;
   color-scheme: dark;
   font:
     15px/1.55 "Inter Variable",
@@ -72,6 +74,8 @@
   --primary:#123f32;
   --on-primary:white;
   --highlight:#f9e9c7;
+  --shadow: 0 18px 48px #17392c12;
+  --focus: #ec601f;
   color-scheme: light;
 }
 * {
@@ -114,9 +118,99 @@ a:focus-visible,
 button:focus-visible,
 input:focus-visible,
 select:focus-visible {
-  outline: 3px solid #ec601f;
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
+
+/* Night theme: softly separated surfaces and accessible component states. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  scrollbar-color: #53645b var(--bg);
+}
+:root[data-theme="dark"] body { color: var(--fg); }
+:root[data-theme="dark"] button,
+:root[data-theme="dark"] .btn,
+:root[data-theme="dark"] input,
+:root[data-theme="dark"] select,
+:root[data-theme="dark"] textarea {
+  color: var(--fg);
+}
+:root[data-theme="dark"] input,
+:root[data-theme="dark"] select,
+:root[data-theme="dark"] textarea { background-color: var(--panel); border-color: var(--edge); }
+:root[data-theme="dark"] input::placeholder,
+:root[data-theme="dark"] textarea::placeholder { color: #9aaca1; }
+:root[data-theme="dark"] .restaurantAssistant {
+  color: var(--fg); border-color: var(--edge);
+  background: linear-gradient(145deg,#1d2c27,#17221f 72%); box-shadow: var(--shadow);
+}
+:root[data-theme="dark"] .restaurantAssistant small,
+:root[data-theme="dark"] .restaurantAssistant header p,
+:root[data-theme="dark"] .assistantEmpty,
+:root[data-theme="dark"] .chatRestaurants span { color: var(--muted); }
+:root[data-theme="dark"] .assistantOrb { background:#315642; color:#d5f4a8; }
+:root[data-theme="dark"] .locationButton,
+:root[data-theme="dark"] .messageBubble,
+:root[data-theme="dark"] .chatRestaurants a,
+:root[data-theme="dark"] .restaurantAssistant form {
+  color:var(--fg); background:var(--panel2); border-color:var(--edge); box-shadow:none;
+}
+:root[data-theme="dark"] .chatRestaurants a { color:var(--fg); }
+:root[data-theme="dark"] .messageBubble p,
+:root[data-theme="dark"] .chatRestaurants b { color:var(--fg); }
+:root[data-theme="dark"] .chatMessage.user .messageBubble,
+:root[data-theme="dark"] .restaurantAssistant form button { background:#bde5c9; color:#17392c; }
+:root[data-theme="dark"] .recommendedDishes { background:#26362f; }
+:root[data-theme="dark"] .recommendedDishes>b,
+:root[data-theme="dark"] .recommendedDishes>span { color:var(--fg); }
+:root[data-theme="dark"] .journeyTabs { background:#17221f; border-color:var(--edge); box-shadow:0 8px 24px #0004; }
+:root[data-theme="dark"] .journeyTabs button { color:var(--muted); }
+:root[data-theme="dark"] .journeyTabs button.active { background:#bde5c9; color:#17392c; }
+:root[data-theme="dark"] .turn-cues span { background:#26363f; color:#c8dcf2; }
+:root[data-theme="dark"] .turn-cues .currentTurn { background:#24564d; color:#e4fff1; }
+:root[data-theme="dark"] .walkVerification { background:linear-gradient(145deg,#1d2c27,#1a252a); border-color:var(--edge); color:var(--fg); }
+:root[data-theme="dark"] .verificationHead span,
+:root[data-theme="dark"] .walkVerification p { color:var(--muted); }
+:root[data-theme="dark"] .verificationSignals span { background:var(--panel2); color:var(--muted); }
+:root[data-theme="dark"] .verificationSignals b { color:var(--fg); }
+:root[data-theme="dark"] .routeChoice { background:#202e2a; border-color:var(--edge); }
+:root[data-theme="dark"] .routeChoiceMessage { color:var(--green); }
+:root[data-theme="dark"] .adminTabs { background:#1d2925; }
+:root[data-theme="dark"] .adminTabs button { color:var(--muted); }
+:root[data-theme="dark"] .adminTabs .activeAdminTab { background:#bde5c9; color:#17392c; }
+:root[data-theme="dark"] .pastRouteKpis>div,
+:root[data-theme="dark"] .pastRouteFacts>div,
+:root[data-theme="dark"] .pastRouteDetail,
+:root[data-theme="dark"] .pastMetricSection,
+:root[data-theme="dark"] .pastRouteList button,
+:root[data-theme="dark"] .verificationBreakdown,
+:root[data-theme="dark"] .pastTrace { background:var(--panel); border-color:var(--edge); color:var(--fg); }
+:root[data-theme="dark"] .pastSignalGrid>div,
+:root[data-theme="dark"] .pastMetricGrid>div,
+:root[data-theme="dark"] .pastRouteVersions>div { background:var(--panel2); }
+:root[data-theme="dark"] .pastRouteKpis strong,
+:root[data-theme="dark"] .pastRouteFacts strong,
+:root[data-theme="dark"] .verificationBreakdownHead h4,
+:root[data-theme="dark"] .verificationBreakdownRow strong,
+:root[data-theme="dark"] .pastMetricSection h4,
+:root[data-theme="dark"] .pastMetricGrid strong { color:var(--fg); }
+:root[data-theme="dark"] .pastRouteKpis small,
+:root[data-theme="dark"] .pastRouteFacts small,
+:root[data-theme="dark"] .pastRouteHeading small,
+:root[data-theme="dark"] .pastRouteHeading p,
+:root[data-theme="dark"] .verificationBreakdownRow span,
+:root[data-theme="dark"] .verificationBreakdown>p,
+:root[data-theme="dark"] .pastMetricSection>p,
+:root[data-theme="dark"] .pastMetricGrid span,
+:root[data-theme="dark"] .pastRouteVersions time,
+:root[data-theme="dark"] .pastRouteVersions span { color:var(--muted); }
+:root[data-theme="dark"] .pastRouteDisclaimer { background:#332f22; color:#f0d99f; }
+:root[data-theme="dark"] .verificationPill { background:#294535; color:#bde5c9; }
+:root[data-theme="dark"] .speedPlot { background:repeating-linear-gradient(to bottom,transparent 0 26px,#34443e 27px 28px); border-color:var(--edge); }
+:root[data-theme="dark"] .myWeek { background:#202e2a; color:var(--fg); }
+:root[data-theme="dark"] .standings li:first-child { background:#574b2c; color:#fff1c8; }
+:root[data-theme="dark"] .simulatedLeaderboardNote { background:var(--panel2); }
+:root[data-theme="dark"] .skip { background:#bde5c9; color:#17392c; }
 button:hover,
 .btn:hover {
   filter: brightness(1.12);
@@ -863,22 +957,60 @@ label:has(input[type="radio"]:disabled) {
   font-size: 10px;
 }
 .venue-pin {
-  background: #165640;
-  border: 3px solid #fff;
-  border-radius: 50%;
-  box-shadow: 0 2px 8px #0008;
-  width: 22px;
-  height: 22px;
+  position: relative;
+  display: grid;
+  place-items: start center;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  width: 44px;
+  height: 48px;
+  min-height: 48px;
+  padding: 0;
   cursor: pointer;
+  filter: drop-shadow(0 4px 5px #10231d55);
+  transition: filter .18s ease;
+}
+.venue-pin::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 6px;
+  width: 32px;
+  height: 32px;
+  border: 2px solid #fff;
+  border-radius: 50% 50% 50% 9%;
+  background: linear-gradient(145deg,#319776,#145b46);
+  transform: rotate(-45deg);
+  box-shadow: inset 0 1px 0 #ffffff55;
+}
+.venue-pin::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  right: 3px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #f3ad4e;
 }
 .venue-pin span {
-  display: block;
-  width: 6px;
-  height: 6px;
-  margin: 5px auto;
-  background: #fff;
-  border-radius: 50%;
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-top: 5px;
+  color: #fff;
 }
+.venue-pin span svg { width: 18px; height: 18px; }
+.venue-pin:hover { filter: drop-shadow(0 6px 7px #10231d77) brightness(1.12); }
+.venue-pin:focus-visible { outline: 3px solid #f3ad4e; outline-offset: 3px; }
+@media(prefers-reduced-motion:reduce){.venue-pin{transition:none}}
 .quantity { display:flex; align-items:center; gap:10px; }
 .quantity button { min-width:38px; padding:5px 10px; }
 .quantity strong { min-width:20px; text-align:center; }
@@ -1069,6 +1201,7 @@ label:has(input[type="radio"]:disabled) {
 .dishPicker .row b {font-size:17px;margin-right:10px}
 .dishPicker .row [disabled] {cursor:default}
 .dishPicker .row[data-picked=true] {border-color:var(--green)}
+.preorderPromo{display:inline-block;margin:8px 12px;padding:6px 9px;border-radius:999px;background:#fff2d5;color:#76530b;font-weight:700}
 .dishPicker .row b+strong {color:var(--orange)}
 .dishPicker .quantity button {min-width:42px;background:var(--panel2)}
 .basket {position:sticky;bottom:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:14px;background:#123f32;color:#fff9ec;border-radius:18px;margin:14px 0;z-index:2}

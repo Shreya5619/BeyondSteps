@@ -331,6 +331,22 @@
               "Method": "OPTIONS"
             }
           },
+          "PublicPastRoutesPreflight": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "Http" },
+              "Path": "/public/roads/past-routes",
+              "Method": "OPTIONS"
+            }
+          },
+          "PublicPastRoutes": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "Http" },
+              "Path": "/public/roads/past-routes",
+              "Method": "GET"
+            }
+          },
           "Live": {
             "Type": "HttpApi",
             "Properties": {

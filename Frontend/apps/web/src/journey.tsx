@@ -21,7 +21,16 @@ import {WalkProgress} from './walk-progress';
 const couponTime = (time:number) => new Date(time).toLocaleString("en-IN",{
   day:"numeric",month:"short",hour:"numeric",minute:"2-digit"
 });
+const remainingTime = (deadline:number,now:number) => {
+  const seconds=Math.max(0,Math.ceil((deadline-now)/1000));
+  const hours=Math.floor(seconds/3600),minutes=Math.floor(seconds%3600/60),rest=seconds%60;
+  return `${hours}h ${String(minutes).padStart(2,'0')}m ${String(rest).padStart(2,'0')}s`;
+};
 const statusLabels:Record<string,string> = {reserved:"Ready to start",active:"Walking",available:"Ready to redeem",used:"Redeemed",expired:"Expired",cancelled:"Cancelled"};
+function PreorderTotals({items,discountPercent=0}:{items:any[],discountPercent?:number}){
+ const subtotal=items.reduce((sum,item)=>sum+item.price*item.quantity,0),savings=Math.round(subtotal*discountPercent)/100;
+ return <div className="preorderTotals"><p>Menu subtotal · ₹{subtotal.toFixed(2)}</p>{discountPercent>0&&<p>Extra preorder discount ({discountPercent}%) · −₹{savings.toFixed(2)}</p>}<strong>Estimated total · ₹{(subtotal-savings).toFixed(2)}</strong></div>
+}
 function turnCue(instruction:string,type?:string,direction?:string){const text=(instruction+' '+(type??'')+' '+(direction??'')).toLowerCase();if(text.includes('u-turn')||text.includes('uturn'))return {icon:'↶',label:'Make a U-turn'};if(text.includes('left'))return {icon:'←',label:'Turn left'};if(text.includes('right'))return {icon:'→',label:'Turn right'};if(text.includes('arriv'))return {icon:'●',label:'Arrive'};if(text.includes('roundabout'))return {icon:'↻',label:'At the roundabout'};return {icon:'↑',label:'Straight ahead'}}
 export function Wallet() {
   const w = useData<any[]>("/wallet"),
@@ -65,10 +74,10 @@ export function Wallet() {
               <span>{j.title}</span>
               <p><Footprints/> {j.targetKm} km walk</p>
               {['active','available'].includes(j.state)&&!j.arrivedAt && <progress aria-label="Walking progress" value={Math.min(j.distance,j.targetKm*1000)} max={j.targetKm*1000}/>}
-              <small>{past?"Purchased "+couponTime(j.created):<>Purchased {couponTime(j.created)} · Valid until {couponTime(j.purchaseExpiresAt??j.expires)}</>}</small>
+              <small>{past?"Purchased "+couponTime(j.created):<>Purchased {couponTime(j.created)} · Valid until {couponTime(j.state==='active'?j.journeyExpiresAt??j.expires:j.state==='available'?j.expires:j.purchaseExpiresAt??j.expires)}</>}</small>
             </div>
             <ArrowRight/>
-          </Link><button className="deleteCoupon" type="button" disabled={action.busy} aria-label={`Delete coupon for ${j.title}`} onClick={()=>{
+          </Link>{j.state==='available'&&!j.arrivedAt&&<Link className="textLink" to={'/journey/'+j.id}>Continue journey and view route <ArrowRight/></Link>}<button className="deleteCoupon" type="button" disabled={action.busy} aria-label={`Delete coupon for ${j.title}`} onClick={()=>{
             const cancelUnused=["reserved","active","available"].includes(j.state);
             if(!window.confirm(cancelUnused?"Delete this coupon? Its unused reservation will be cancelled and made available again.":"Delete this coupon from your wallet? Completed journey and restaurant records are retained."))return;
             void action.run(async()=>{await api(`/journeys/${j.id}/delete`,{});w.reload()});
@@ -141,14 +150,14 @@ export function Journey() {
       const next=await api("/routes/preview",{venue:v.id,targetKm:Math.max(0,j.targetKm-j.distance/1000),from:origin,avoidSegment:shortest?undefined:avoidSegment,preferShortest:shortest});
       if(shortest&&!next.meetsTarget)throw Error("No qualifying shorter route is available right now.");
       if(shortest&&route?.distance&&next.distance>=route.distance-1)throw Error("The route service returned the same route; no shorter qualifying option was found.");
-      if(j.state==="active")await api(path+"/navigation",{plannedRoute:next.line,plannedDistance:next.distance});
+      if(j.state==="active"||j.state==="available"&&!j.arrivedAt)await api(path+"/navigation",{plannedRoute:next.line,plannedDistance:next.distance});
       setRoute(next);setPreferShortest(shortest);
       setRouteChoiceMessage(shortest?`Shortest qualifying route selected · ${(next.distance/1000).toFixed(2)} km.`:`Road rated route selected · ${(next.distance/1000).toFixed(2)} km.`);
     }catch(error){setRouteChoiceMessage((error as Error).message||"Could not update the route. Please try again.")}
     finally{setRouteChoiceBusy(false)}
   }
   useEffect(() => {
-    if (!j?.order || !["reserved", "active"].includes(j.state)) return;
+    if (!j?.order || !["reserved", "active", "available"].includes(j.state) || j.state === "available" && j.arrivedAt) return;
     const timer = setInterval(() => api(path).then(d.set).catch(e=>setMessage(e.message)), 10000);
     return () => clearInterval(timer);
   }, [j?.order, j?.state]);
@@ -169,7 +178,7 @@ export function Journey() {
     ),
   );
   useEffect(() => {
-    if (!v || j.mode !== "walk" || !["active", "reserved"].includes(j.state))
+    if (!v || j.mode !== "walk" || !["active", "reserved"].includes(j.state) && !(j.state === "available" && !j.arrivedAt))
       return;
     let active = true;
     setRouteError("");
@@ -184,12 +193,31 @@ export function Journey() {
       active = false;
     };
   }, [v?.id, j?.targetKm, j?.mode, origin, retry, avoidSegment,preferShortest]);
-  async function start(eta?:{estimatedWalkingMinutes?:number}) {
+  async function start() {
+    if(!j||!v)throw Error("Journey details are still loading.");
     if (!navigator.geolocation) throw Error("GPS is unavailable on this device.");
-    d.set(await api(path + "/start", {...plannedRoutePayload(route),...eta}));
+    const point=await locate();
+    const currentRoute=await api("/routes/preview",{venue:v.id,targetKm:Math.max(0,j.targetKm-j.distance/1000),from:point,avoidSegment:preferShortest?undefined:avoidSegment,preferShortest});
+    setOrigin(point);setRoute(currentRoute);
+    const estimatedWalkingMinutes=currentRoute.durationSeconds?Math.max(1,Math.ceil(currentRoute.durationSeconds/60)):undefined;
+    d.set(await api(path+"/start",{...plannedRoutePayload(currentRoute),estimatedWalkingMinutes}));
+  }
+  async function simulateComplete(){
+    if(!demo)throw Error("Journey simulation is only available in the demo workspace.");
+    if(!j?.simulated)await api(path+"/simulate",plannedRoutePayload(route));
+    d.set(await api(path+"/complete",{}));
+    nav("/reward/"+id);
+  }
+  async function confirmRestaurantArrival(){
+    let fix:any;
+    if(!j?.simulated){
+      if(!navigator.geolocation)throw Error("Location is needed to confirm you reached the restaurant.");
+      fix=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lon:p.coords.longitude,accuracy:p.coords.accuracy,time:Date.now()}),e=>reject(Error(e.message||"Could not get your location.")),{enableHighAccuracy:true,timeout:12000,maximumAge:0}));
+    }
+    d.set(await api(path+"/complete",fix??{}));
   }
   useEffect(() => {
-    if (j?.state !== "active" || j.simulated) return;
+    if (!(j?.state === "active" || j?.state === "available" && !j.arrivedAt) || j.simulated) return;
     if (!navigator.geolocation) {
       setMessage("GPS is unavailable on this device.");
       return;
@@ -223,7 +251,7 @@ export function Journey() {
       const dt=prior?(fix.time-prior.time)/1000:0;
       const speed=fix.speed??(prior&&dt>0&&dt<=60?metres(fix,prior)/dt:null);
       setSpeedKmh(speed===null?null:Math.round(speed*36)/10);
-      gpsQueue.current.push(fix);
+      if(j?.state==='active'||j?.state==='available'&&!j.arrivedAt)gpsQueue.current.push(fix);
       if(Date.now()-lastReroute.current>30000){lastReroute.current=Date.now();setOrigin(fix);}
     };
     const watch = navigator.geolocation.watchPosition(sendFix,
@@ -238,26 +266,27 @@ export function Journey() {
   }, [path,j?.state,j?.simulated]);
   return (
     <>
-      {celebration&&<div className="arrivalCelebration" role="dialog" aria-modal="true" aria-labelledby="quota-celebration-title"><div className="arrivalCelebrationCard"><span aria-hidden="true">🎉</span><h2 id="quota-celebration-title">Walking goal complete!</h2><p>Your coupon is unlocked and saved in <Link to="/wallet" onClick={()=>setCelebration(false)}>Coupons</Link>.</p><p>Keep walking to the restaurant, or take another way there. Reach it before <strong>{couponTime(j?.purchaseExpiresAt??j?.expires)}</strong> to use your coupon.</p><div className="actions"><Link className="btn warm" to={`/reward/${id}`} onClick={()=>setCelebration(false)}>View coupon</Link><button onClick={()=>setCelebration(false)}>Keep going</button></div></div></div>}
+      {celebration&&<div className="arrivalCelebration" role="dialog" aria-modal="true" aria-labelledby="quota-celebration-title"><div className="arrivalCelebrationCard"><span aria-hidden="true">🎉</span><h2 id="quota-celebration-title">Walking goal complete!</h2><p>Your coupon is unlocked and saved in <Link to="/wallet" onClick={()=>setCelebration(false)}>Coupons</Link>.</p><p>Keep walking to the restaurant, or take another way there. Reach it before <strong>{couponTime(j?.journeyExpiresAt??j?.expires)}</strong> to use your coupon.</p><div className="actions"><Link className="btn warm" to={`/reward/${id}`} onClick={()=>setCelebration(false)}>View coupon</Link><button onClick={()=>setCelebration(false)}>Keep going</button></div></div></div>}
       <span className="eyebrow">
         <Footprints />
         YOUR JOURNEY
       </span>
       <h1>{v?.name ?? "Walking journey"}</h1>
+      {j&&["active","available"].includes(j.state)&&<p className="couponCountdown" role="timer" aria-live="off">Coupon valid for <strong>{remainingTime(j.expires,tick)}</strong>{j.arrivedAt?" · redemption window":""}</p>}
       <nav className="journeyTabs" aria-label="Journey sections">
         {([["progress","Progress & map"],["preorder","Preorder"],["report","Report"],["notifications","Notifications"]] as const).map(([key,label])=><button key={key} type="button" className={journeyTab===key?"active":undefined} aria-current={journeyTab===key?"page":undefined} onClick={()=>setJourneyTab(key)}>{label}</button>)}
       </nav>
       <Notice message={d.error || a.error} />
-      {journeyTab==="progress"&&j&&['reserved','active'].includes(j.state)&&<WalkProgress key={j.id} distance={j.distance} targetKm={j.targetKm} state={j.state} simulated={j.simulated}/>}
-      {journeyTab==="notifications"&&j&&['reserved','active'].includes(j.state)&&<NotificationSettings/>}
+      {journeyTab==="notifications"&&j&&['reserved','active','available'].includes(j.state)&&<NotificationSettings/>}
       {j && v && (
         <section className="slab">
           <span className="deal static">{j.state}</span>
           <h2>{j.title}</h2>
+          {j.mode==="walk"&&["active","available"].includes(j.state)&&!j.arrivedAt&&<div className="journeyArrivalPrompt"><p>{j.state==="active"?<><strong>Arrival confirmation is available while your walk is being verified.</strong> {Math.max(0,Math.ceil(j.targetKm*1000-j.distance))} m walking goal remaining.</>:<><strong>Your coupon is unlocked.</strong> Keep this journey open for the route, preorder, road reports, and restaurant location sharing.</>}</p><button className="warm" type="button" disabled={a.busy||j.expires<=tick} onClick={()=>a.run(confirmRestaurantArrival)}>Reached the restaurant</button></div>}
           <p>
             <MapPin /> {v.address} · {v.area}
           </p>
-          {["reserved", "active"].includes(j.state) ? (
+          {["reserved", "active"].includes(j.state) || j.state === "available" && !j.arrivedAt ? (
             <>
               {j.state === "reserved" && <>
                 <h3>Walking route preview</h3>
@@ -291,13 +320,13 @@ export function Journey() {
                   </strong>
                 </div>
               </div>}
-              {route && j.state === "active" && (
+              {route && (j.state === "active" || j.state === "available" && !j.arrivedAt) && (
                 <>
                   <div className="navigation-banner" role="status">
                     <strong><b>{turnCue(route.steps?.[0]?.instruction??'',route.steps?.[0]?.type,route.steps?.[0]?.direction).icon}</b> {turnCue(route.steps?.[0]?.instruction??'',route.steps?.[0]?.type,route.steps?.[0]?.direction).label}</strong>
                     <span>{route.steps?.[0]?.distance ? `${Math.round(route.steps[0].distance)} m` : "Follow the route"} · ETA {route.durationSeconds ? `${Math.max(1, Math.round(route.durationSeconds / 60))} min` : "updating"}</span>
                   </div>
-                  {j.mode==="walk"&&!j.simulated&&<button type="button" disabled={a.busy} onClick={()=>a.run(async()=>{d.set(await api(path+"/simulate",plannedRoutePayload(route)));setMessage("Walk simulated. Confirm arrival when ready.")})}>Simulate arrival</button>}
+                  {demo&&j.state==="active"&&j.mode==="walk"&&!j.simulated&&<button type="button" disabled={a.busy} onClick={()=>a.run(simulateComplete)}>Simulate completed journey</button>}
                   <div className="turn-cues" aria-label="Upcoming walking directions">{(route.steps??[]).slice(1,4).map((step:any,i:number)=>{const cue=turnCue(step.instruction??'',step.type,step.direction);return <span key={i}><b>{cue.icon}</b> {cue.label}{step.distance?` · ${Math.round(step.distance)} m`:''}</span>})}</div>
                   <div className="compass" aria-label="Walking direction"><Compass style={{transform:`rotate(${heading ?? 0}deg)`}} /> {heading === null ? "Move to calibrate direction" : `${Math.round(heading)}° heading`}</div>
                   {(()=>{const step=(route.steps??[]).find((candidate:any)=>{const cue=turnCue(candidate.instruction??'',candidate.type,candidate.direction);return cue.label==='Turn left'||cue.label==='Turn right'});if(!step)return null;const cue=turnCue(step.instruction??'',step.type,step.direction);return <div className="turn-cues next-turn-cue" aria-label="Next turn"><span><b>{cue.icon}</b> Next: {cue.label}{step.distance?` · ${Math.round(step.distance)} m`:''}</span></div>})()}
@@ -311,7 +340,8 @@ export function Journey() {
                 </>
               )}
               {routeError ? <p role="alert">{routeError} <button onClick={()=>retryRoute(n=>n+1)}>Retry route</button></p> : !route && <p>Finding a walking route…</p>}
-              <Suspense fallback={<p>Loading map…</p>}>
+              {journeyTab==="progress"&&j.mode==="walk"&&['reserved','active','available'].includes(j.state)&&<WalkProgress key={j.id} distance={j.distance} targetKm={j.targetKm} state={j.state==='available'?'active':j.state} simulated={j.simulated}/>}
+              {journeyTab==="progress"&&<Suspense fallback={<p>Loading map…</p>}>
                 <Link to="/roads" onClick={()=>sessionStorage.setItem("roadQuery",JSON.stringify({venue:v.id,from:origin,targetKm:Math.max(0,j.targetKm-j.distance/1000)}))}>Compare routes in Road Intelligence</Link>
                 <Atlas items={[v]} line={route?.line} position={j.state === "reserved" ? origin : position?{...position,heading}:undefined}
                   roadSegments={(route?.alternatives?.find((x:any)=>x.selected)?.parts ?? []).map((part:any)=>({
@@ -319,12 +349,12 @@ export function Journey() {
                     reportKey:part.key,
                   }))}
                   selectedRoadSegment={selectedRoadSegment} onRoadSegmentSelect={selectRoadSegment}/>
-              </Suspense>
-              {j.state==="active"&&route?.reason?.includes("longer than the shortest qualifying route")&&!preferShortest&&<div className="routeChoice" role="status"><p>{route.reason} Amazon Location pedestrian route · {(route.distance/1000).toFixed(2)} km planned · {j.targetKm} km target</p><button type="button" disabled={routeChoiceBusy} onClick={()=>chooseRoute(true)}>{routeChoiceBusy?"Finding shortest route…":"Choose shortest qualifying route instead"}</button></div>}
-              {j.state==="active"&&avoidSegment&&!preferShortest&&<div className="routeChoice" role="status"><p>A road segment was reported unsafe. The current route avoids it and may be longer than the shortest route.</p><button type="button" disabled={routeChoiceBusy} onClick={()=>chooseRoute(true)}>{routeChoiceBusy?"Finding shortest route…":"Choose shortest qualifying route instead"}</button></div>}
-              {j.state==="active"&&preferShortest&&<div className="routeChoice" role="status"><p>{routeChoiceMessage||`Shortest qualifying route selected · ${(route?.distance/1000).toFixed(2)} km planned · ${j.targetKm} km target. This route may pass through the reported segment.`}</p><button type="button" disabled={routeChoiceBusy} onClick={()=>chooseRoute(false)}>{routeChoiceBusy?"Restoring route…":"Use road-rated route instead"}</button></div>}
+              </Suspense>}
+              {(j.state==="active"||j.state==="available"&&!j.arrivedAt)&&route?.reason?.includes("longer than the shortest qualifying route")&&!preferShortest&&<div className="routeChoice" role="status"><p>{route.reason} Amazon Location pedestrian route · {(route.distance/1000).toFixed(2)} km planned · {j.targetKm} km target</p><button type="button" disabled={routeChoiceBusy} onClick={()=>chooseRoute(true)}>{routeChoiceBusy?"Finding shortest route…":"Choose shortest qualifying route instead"}</button></div>}
+              {(j.state==="active"||j.state==="available"&&!j.arrivedAt)&&avoidSegment&&!preferShortest&&<div className="routeChoice" role="status"><p>A road segment was reported unsafe. The current route avoids it and may be longer than the shortest route.</p><button type="button" disabled={routeChoiceBusy} onClick={()=>chooseRoute(true)}>{routeChoiceBusy?"Finding shortest route…":"Choose shortest qualifying route instead"}</button></div>}
+              {(j.state==="active"||j.state==="available"&&!j.arrivedAt)&&preferShortest&&<div className="routeChoice" role="status"><p>{routeChoiceMessage||`Shortest qualifying route selected · ${(route?.distance/1000).toFixed(2)} km planned · ${j.targetKm} km target. This route may pass through the reported segment.`}</p><button type="button" disabled={routeChoiceBusy} onClick={()=>chooseRoute(false)}>{routeChoiceBusy?"Restoring route…":"Use road-rated route instead"}</button></div>}
               {routeChoiceMessage&&(!preferShortest||routeChoiceBusy)&&<p className="routeChoiceMessage" role="status">{routeChoiceMessage}</p>}
-              {journeyTab === "report" && j.state === "active" && j.mode === "walk" && <section className="slab">
+              {journeyTab === "report" && ["active","available"].includes(j.state) && !j.arrivedAt && j.mode === "walk" && <section className="slab">
                 <h3>Report a road problem</h3>
                 <p>Tap a highlighted road segment on the map, choose what you found, then submit. The report affects only that segment.</p>
                 {!selectedRoadSegment ? <p role="status">Select a highlighted segment on the map.</p> : <p role="status">Selected road segment · {selectedRoadSegment.slice(0,10)}</p>}
@@ -337,9 +367,14 @@ export function Journey() {
                 <button className="warm" disabled={a.busy||!selectedRoadSegment} onClick={()=>a.run(async()=>{
                   await api(path+"/feedback",{segment:selectedRoadSegment,issue:roadIssue||'Safety issue'});
                   setRoadReportMessage("Road problem reported. It will lower this segment’s score.");
-                  setAvoidSegment(selectedRoadSegment);setPreferShortest(false);
+                  const reportedSegment=selectedRoadSegment;
+                  setAvoidSegment(reportedSegment);setPreferShortest(false);
                   setRoadIssue("");
                   setSelectedRoadSegment("");
+                  const updatedRoute=await api("/routes/preview",{venue:v.id,targetKm:Math.max(0,j.targetKm-j.distance/1000),from:origin,avoidSegment:reportedSegment});
+                  if(j.state==="active"||j.state==="available"&&!j.arrivedAt)await api(path+"/navigation",{plannedRoute:updatedRoute.line,plannedDistance:updatedRoute.distance});
+                  setRoute(updatedRoute);
+                  setRoadReportMessage(updatedRoute.reason?.includes("No alternate route")?"Road report saved. No alternate route is available, so the current route remains shown.":"Road report saved and route map updated to avoid the reported segment.");
                   d.reload();
                 })}>{a.busy?"Submitting…":"Submit road report"}</button>
                 {roadReportMessage&&<p role="status">{roadReportMessage}</p>}
@@ -358,29 +393,31 @@ export function Journey() {
                     setRoute(undefined);
                     setOrigin(point);
                   })}>Preview from my location</button>
-                    <button type="button" disabled={a.busy} onClick={()=>a.run(async()=>{d.set(await api(path+"/simulate",plannedRoutePayload(route)));setMessage("Walk simulated. Confirm arrival when ready.")})}>Simulate arrival</button>
-                  <button className="warm" disabled={a.busy} onClick={()=>a.run(()=>start({estimatedWalkingMinutes:route?.durationSeconds?Math.ceil(route.durationSeconds/60):undefined}))}>Start journey</button>
+                    {demo&&<button type="button" disabled={a.busy} onClick={()=>a.run(simulateComplete)}>Simulate completed journey</button>}
+                  <button className="warm" disabled={a.busy} onClick={()=>a.run(start)}>Start journey</button>
                 </div>
               </>}
               {journeyTab === "preorder" && j.draft && <section className="slab">
                 <h3>Saved preorder</h3>
                 <p>Sent to the restaurant when you start walking.</p>
                 {j.draft.map((item:any)=><p key={item.id}>{item.quantity} × {item.name} · ₹{item.price*item.quantity}</p>)}
+                <PreorderTotals items={j.draft} discountPercent={j.preorderDiscountPercent??0}/>
               </section>}
               {journeyTab === "preorder" && j.order && (
                 <section className="slab">
                   <h3>Preorder · {j.order.status === "Preparing" ? "Cooking started" : j.order.status === "Ready" ? "Cooking finished" : j.order.status}</h3>
                   <ul>{j.order.items.map((item: any) => <li key={item.id}>{item.name} × {item.quantity} · ₹{(item.price * item.quantity).toFixed(2)}</li>)}</ul>
+                  <PreorderTotals items={j.order.items} discountPercent={j.preorderDiscountPercent??0}/>
                 </section>
               )}
-              {journeyTab === "preorder" && (!j.order || j.order.status==="Placed") && (
+              {journeyTab === "preorder" && (!j.order || j.order.status==="Placed") && !j.arrivedAt && (
                 <section className="menuList">
                   <h3>{j.order || j.draft ? "Add more items" : "Preorder dishes"}</h3>
-                  <PreorderPicker menu={menuForVenue(v)} quantities={orderQuantities} setQuantities={setOrderQuantities}/>
+                  <PreorderPicker menu={menuForVenue(v)} quantities={orderQuantities} setQuantities={setOrderQuantities} discountPercent={j.preorderDiscountPercent??0}/>
                   <button className="warm" disabled={a.busy || !Object.values(orderQuantities).some(Boolean)} onClick={() => a.run(async () => { const items=Object.entries(orderQuantities).filter(([,quantity])=>quantity>0).map(([id,quantity])=>({id,quantity})); d.set(await api(path+"/preorder",{items})); setOrderQuantities({}); })}>{j.state==="reserved"?"Save for journey":"Send preorder to restaurant"}</button>
                 </section>
               )}
-              {j.mode === "walk" && (
+              {j.mode === "walk" && !j.arrivedAt && (
                 <label>
                   <input
                     type="checkbox"
@@ -396,8 +433,8 @@ export function Journey() {
                   Share location with restaurant
                 </label>
               )}
-              <p>{j.state==='active'?`Estimated walk: ${j.estimatedWalkingMinutes??'—'} min · Journey window ends ${couponTime(j.journeyExpiresAt??j.expires)}.`:`Purchased ${couponTime(j.created)} · Valid until ${couponTime(j.purchaseExpiresAt??j.expires)}.`} After verified arrival, you have 60 minutes to redeem. Journey progress is saved if your connection pauses.</p>
-              {j.mode === "walk" && (
+              <p>{j.state==='active'?`Estimated walk at start: ${j.estimatedWalkingMinutes??'—'} min · Journey window ends ${couponTime(j.journeyExpiresAt??j.expires)}.`:j.state==='available'&&!j.arrivedAt?`Walking goal complete · Reach the restaurant by ${couponTime(j.expires)}.`:`Purchased ${couponTime(j.created)} · Valid until ${couponTime(j.state==='available'?j.expires:j.purchaseExpiresAt??j.expires)}.`} After verified arrival, you have 60 minutes to redeem. Journey progress is saved if your connection pauses.</p>
+              {j.mode === "walk" && !j.arrivedAt && (
                 <>
                   <p>
                     Starting GPS shares foreground location readings for this
@@ -407,6 +444,7 @@ export function Journey() {
                   {j.state === "active"&&j.distance<j.targetKm*1000&&<p>Keep walking until your verified {j.targetKm} km goal is complete. The coupon unlocks automatically; you can confirm restaurant arrival afterward.</p>}
                 </>
               )}
+              {demo&&j.state==="active"&&j.simulated&&<button className="warm" type="button" disabled={a.busy} onClick={()=>a.run(simulateComplete)}>Finish demo journey and open coupon</button>}
               <p role="status">{message}</p>
               <div className="actions">
                 <button
@@ -541,6 +579,7 @@ export function Reward() {
         REWARD WALLET
       </span>
       <h1>Your <em>coupon</em></h1>
+      {j&&j.state==='available'&&!j.arrivedAt&&<Link className="btn" to={`/journey/${id}`}>Continue journey · view map, preorder and share location <ArrowRight/></Link>}
       <Notice message={a.error || d.error} />
       {j && (
         <div className="ticket rewardPass">
@@ -552,7 +591,7 @@ export function Reward() {
           <p><Footprints/> {j.targetKm} km goal · {(j.distance/1000).toFixed(2)} km walked</p>
           {j.walkSession?.averageSpeedKmh!==undefined && <p><Footprints/> Average walking speed: {j.walkSession.averageSpeedKmh.toFixed(1)} km/h{j.verification?.simulated?' · simulated walk':''}</p>}
           {j.verification && <section className="walkVerification" aria-label="Walking verification assessment">
-            <div className="verificationHead"><strong>{j.verification.status}</strong><span>Risk assessment · {j.verification.score}/100</span></div>
+            <div className="verificationHead"><strong>{j.verification.status}</strong><span>{j.verification.simulated?"Risk score unavailable · simulated journey":`Risk assessment · ${j.verification.score}/100`}</span></div>
             <p>GPS is one signal. Your reward requires enough verified walking distance and a reliable fix near the restaurant.</p>
             <div className="verificationSignals">
               <span>Verified walking distance <b>{((j.verification.verifiedDistance??j.verifiedDistance??j.distance)/1000).toFixed(2)} km / {j.targetKm} km</b></span>
@@ -567,8 +606,8 @@ export function Reward() {
           <details className="couponTerms"><summary>Coupon terms</summary>
             <p>{j.terms.replace(" Counter pickup remains available as an accessible alternative.","")}</p>
           </details>
-          {j.state==="available" && j.expires>now && <p>Coupon unlocked · reach the restaurant by {couponTime(j.purchaseExpiresAt??j.expires)}. After you tap Reached, you have 60 minutes to redeem.</p>}
-          {j.state==="available" && !j.arrivedAt && j.expires>now && <section className="slab"><h3>Keep going—you’re almost there</h3><p>Your {((j.verifiedDistance??j.distance)/1000).toFixed(2)} km walking effort unlocked this coupon. Continue on foot or use another way to reach the restaurant before {couponTime(j.purchaseExpiresAt??j.expires)}.</p><button className="warm" disabled={a.busy} onClick={()=>a.run(reached)}>Reached the restaurant</button></section>}
+          {j.state==="available" && j.expires>now && <p>Coupon unlocked · reach the restaurant by {couponTime(j.journeyExpiresAt??j.expires)}. After you tap Reached, you have 60 minutes to redeem.</p>}
+          {j.state==="available" && !j.arrivedAt && j.expires>now && <section className="slab"><h3>Keep going—you’re almost there</h3><p>Your {((j.verifiedDistance??j.distance)/1000).toFixed(2)} km walking effort unlocked this coupon. Continue on foot or use another way to reach the restaurant before {couponTime(j.journeyExpiresAt??j.expires)}.</p><button className="warm" disabled={a.busy} onClick={()=>a.run(reached)}>Reached the restaurant</button></section>}
           {j.arrivedAt&&j.verification&&<section className="walkVerification"><h3>Walk score: {j.verification.score}/100</h3><p>Based on {((j.verification.verifiedDistance??j.distance)/1000).toFixed(2)} km verified walking, movement consistency, GPS quality and tracking coverage.</p><p>{j.verification.status} · Restaurant arrival verified</p><WalkFeedback journey={j}/></section>}
           {j.state === "available" && j.expires > now && j.arrivedAt ? (
             <>

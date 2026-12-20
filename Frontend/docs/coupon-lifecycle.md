@@ -19,21 +19,18 @@ Editing the offer later does not change coupons already purchased. Existing jour
 Purchasing a coupon creates a reserved journey. The customer can start the walk before the purchase validity expires. At the first start, the backend stores the start time and estimated route duration, then calculates one fixed activation deadline:
 
 ```ts
-journeyValidityMinutes = Math.max(
-  60,
-  estimatedWalkingMinutes * 2 + 30
-)
+journeyValidityMinutes = estimatedWalkingMinutes * 2 + 120
 
 journeyExpiresAt = journeyStartedAt + journeyValidityMinutes * 60 * 1000
 ```
 
-Examples: a 10 minute estimate gives 60 minutes; 25 minutes gives 80 minutes; 45 minutes gives 120 minutes. The deadline is not reset if the route or ETA later changes. If no route ETA is available, the backend estimates walking time from the planned distance using 80 metres per minute.
+Examples: a 10 minute estimate gives 140 minutes; 25 minutes gives 170 minutes; 45 minutes gives 210 minutes. The deadline is not reset if the route or ETA later changes. If no route ETA is available, the backend estimates walking time from the planned distance using 80 metres per minute.
 
 The original purchase expiry remains on the coupon record. If it passes after a walk has started, the active journey keeps its activation deadline. Missing GPS updates alone do not mark the journey fraudulent; normal journey verification still checks distance, destination proximity, and session signals at completion.
 
 ## Arrival and redemption
 
-Reaching the server-verified walking quota unlocks the coupon immediately, even if the customer is still some distance from the restaurant. The coupon appears in the wallet and the customer is encouraged to continue on foot or use another mode of travel to reach the restaurant before the original purchase expiry. A celebration and optional browser push announce the unlock.
+Reaching the server-verified walking quota unlocks the coupon immediately, even if the customer is still some distance from the restaurant. The coupon appears in the wallet and the customer is encouraged to continue on foot or use another mode of travel to reach the restaurant before the activation deadline. A celebration and optional browser push announce the unlock.
 
 The unlocked coupon cannot be redeemed yet. At the restaurant, the customer taps **Reached**; the backend checks a fresh GPS fix against the accuracy-aware restaurant geofence, records the walk score and offers route feedback. Only after that arrival confirmation can a redemption code be issued. The backend then starts a separate 60 minute redemption window:
 
@@ -51,7 +48,7 @@ The database retains the existing journey state values to keep current routes an
 | --- | --- | --- |
 | Purchased | `reserved` | Coupon is in the wallet and ready to start before purchase expiry. |
 | Activated | `active` | Walking journey has started; its fixed ETA based window applies. |
-| Unlocked, not arrived | `available` | Walking quota is complete; coupon is visible but code issuance is locked until arrival. The original purchase deadline still applies. |
+| Unlocked, not arrived | `available` | Walking quota is complete; coupon is visible but code issuance is locked until arrival. The activation deadline still applies. |
 | Arrived | `available` | Restaurant geofence passed and arrival recorded; redemption window is open. |
 | Redeemed | `used` | Restaurant confirmed redemption; coupon cannot be reused. |
 | Expired | `expired` | Relevant purchase, activation, or redemption deadline ended. |

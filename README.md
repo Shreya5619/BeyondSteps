@@ -10,6 +10,7 @@ BeyondSteps is a walking-reward platform that turns everyday restaurant visits i
 - **Real-world rewards** — complete a walking goal, verify arrival, and unlock a coupon at the destination.
 - **Personalized discovery** — search by cuisine, diet, distance, accessibility, offers, and personal preferences.
 - **AI restaurant assistant** — describe what you want naturally and receive matching local recommendations.
+- **Bengaluru restaurant directory** — discover four plant-forward and balanced restaurants with dish descriptions, dietary and allergen notes, serving temperature, price, calories and protein. See the [restaurant catalog guide](Frontend/docs/restaurant-catalog.md) for addresses, source links, nutrition notes and image details.
 - **Pedestrian-first routing** — preview walking routes, turn-by-turn cues, route alternatives, ETA, distance, and compass heading.
 - **Live journey progress** — verified GPS distance, remaining walking goal, speed, GPS quality, helpful route guidance, and arrival confirmation.
 - **Preorders** — customers can secure their meal before arriving; restaurants can plan inventory and preparation in advance.
@@ -49,7 +50,7 @@ The customer walking report shows verified distance, GPS quality, movement consi
 Restaurants can:
 
 - Create a restaurant profile, location, and editable menu with prices, dietary labels, allergens, optional calories and protein per serving, and whether each dish is served hot.
-- Ask the Bedrock restaurant assistant for nearby hot dishes, lower-calorie meals, or high-protein options. It matches restaurant-entered menu values and displays the specific dishes; nutrition entries are estimates supplied by restaurants.
+- Ask the Bedrock restaurant assistant for nearby hot dishes, lower-calorie meals, or high-protein options. It matches menu details and displays specific dishes; the restaurant catalog guide distinguishes published nutrition data from prototype estimates.
 - Publish offers and walking challenges.
 - Receive and manage customer preorders.
 - See incoming walkers and shared locations when customers choose to share them.

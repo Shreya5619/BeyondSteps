@@ -27,7 +27,7 @@ export async function feedback(e:Engine,id:string,input:unknown,allowUnvisitedSe
   return e.atomic(async()=>{
     const row=await e.owned(id),j=row.data,at=e.now()
     if(!['active','used','available'].includes(j.state))fail(409,'UNVERIFIED_WALK','Road feedback requires an active or completed walking session.')
-    if(!['active','used'].includes(j.state)||j.state==='used'&&j.reviewed)fail(409,'REVIEW','Feedback is available during the walk or after redemption.')
+    if(!['active','used'].includes(j.state)&&!(j.state==='available'&&!j.arrivedAt&&!!data.issue)||j.state==='used'&&j.reviewed)fail(409,'REVIEW','Feedback is available during the walk or after redemption.')
     const keys=Object.keys(j.areas??{})
     if(data.section!==undefined&&!keys[data.section])fail(422,'SECTION','Unknown walking section.')
     if(data.segment&&!keys.includes(data.segment)&&!allowUnvisitedSegment)fail(422,'SEGMENT','This road segment was not recorded on the walk.')
@@ -130,20 +130,20 @@ export async function pastRoutes(e:Engine){
  // historical analytics from administrators.
  const journeys=rows.map(({data:j})=>j).filter((j:any)=>j.mode==='walk'&&Number.isFinite(j.completedAt)&&!['cancelled','expired'].includes(j.state))
   .sort((a:any,b:any)=>b.completedAt-a.completedAt).slice(0,100)
- return Promise.all(journeys.map(async (j:any)=>{const venue=await e.venue(j.venue),s=j.walkSession??{},v=j.verification??{},durationSeconds=Math.max(0,((s.endedAt??j.completedAt??e.now())-(s.startedAt??j.startedAt??j.created))/1000),coverageSeconds=s.coveredSeconds??0;return {
+ return Promise.all(journeys.map(async (j:any)=>{const venue=await e.venue(j.venue),s=j.walkSession??{},durationSeconds=s.startedAt&&(s.endedAt??j.completedAt)?Math.max(0,((s.endedAt??j.completedAt)-s.startedAt)/1000):undefined;return {
    id:j.id.slice(-8).toUpperCase(),completedAt:j.completedAt,arrivedAt:j.arrivedAt??null,title:venue?.name??j.venue,venue:venue?.name??j.venue,
    distance:j.distance,targetKm:j.targetKm,simulated:!!j.simulated,routeVersion:j.routeVersion??null,
-   distances:{rawGpsM:j.rawDistance??j.distance,filteredM:j.filteredDistance??j.distance,verifiedWalkingM:j.verifiedDistance??j.distance,remainingTargetM:j.distanceLeft??Math.max(0,j.targetKm*1000-(j.verifiedDistance??j.distance))},
-   routeVersions:(j.routeVersions??[]).map((version:any)=>({version:version.version,startedAt:version.startedAt,points:version.route?.length??0,samples:(s.track??[]).filter((point:any)=>point.routeVersion===version.version).length})),
-   verification:v?{...v,signals:{...(v.signals??{}),reliableCoverage:v.signals?.reliableCoverage??(durationSeconds?Math.min(1,coverageSeconds/durationSeconds):0)}}:null,walkSession:j.walkSession?{
-    startedAt:s.startedAt,endedAt:s.endedAt,durationSeconds,movingSeconds:s.movingSeconds??0,
-    receivedFixes:s.receivedFixes??0,acceptedFixes:s.acceptedFixes??0,
-    discardedFixes:s.discardedFixes??0,implausibleFixes:s.implausibleFixes??0,
-    highSpeedFixes:s.highSpeedFixes??0,highSpeedStreak:s.highSpeedStreak??0,sustainedVehicleIntervals:s.sustainedVehicleIntervals??0,accurateFixes:s.accurateFixes??0,
-    averageAccuracyM:s.acceptedFixes?s.accuracyTotal/s.acceptedFixes:null,accuracyTotalM:s.accuracyTotal??0,
-    maxGapSeconds:s.maxGapSeconds??0,coveredSeconds:coverageSeconds,coverageRatio:durationSeconds?Math.min(1,coverageSeconds/durationSeconds):0,stationaryDriftM:s.stationaryDriftM??0,
+   distances:{rawGpsM:j.rawDistance,filteredM:j.filteredDistance,verifiedWalkingM:j.verifiedDistance},
+   routeVersions:(j.routeVersions??[]).map((version:any)=>({version:version.version,startedAt:version.startedAt,points:version.route?.length??0})),
+   verification:j.verification?{...j.verification,signals:j.verification.signals??{}}:null,walkSession:j.walkSession?{
+    startedAt:s.startedAt,endedAt:s.endedAt,durationSeconds,movingSeconds:s.movingSeconds,
+    receivedFixes:s.receivedFixes,acceptedFixes:s.acceptedFixes,
+    discardedFixes:s.discardedFixes,implausibleFixes:s.implausibleFixes,
+    highSpeedFixes:s.highSpeedFixes,sustainedVehicleIntervals:s.sustainedVehicleIntervals,accurateFixes:s.accurateFixes,
+    averageAccuracyM:s.acceptedFixes&&Number.isFinite(s.accuracyTotal)?s.accuracyTotal/s.acceptedFixes:null,
+    maxGapSeconds:s.maxGapSeconds,coveredSeconds:s.coveredSeconds,coverageRatio:s.coverageRatio,stationaryDriftM:s.stationaryDriftM,
     averageSpeedKmh:s.averageSpeedKmh,averageMovingSpeedKmh:s.averageMovingSpeedKmh,medianSpeedKmh:s.medianSpeedKmh,maxRawSpeedKmh:s.maxRawSpeedKmh,maxSustainedSpeedKmh:s.maxSustainedSpeedKmh,p95SpeedKmh:s.p95SpeedKmh,
-    routeChecks:s.routeChecks??0,routeAdherentFixes:s.routeAdherentFixes??0,track:s.track??[]
+    routeChecks:s.routeChecks,routeAdherentFixes:s.routeAdherentFixes,track:s.track??[]
    }:null,plannedRoute:j.plannedRoute??null
   }}))
 }

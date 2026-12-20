@@ -6,6 +6,10 @@
 .journeyTabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:14px 0;position:sticky;top:0;z-index:3;padding:6px;border:1px solid #dce8e1;border-radius:14px;background:#f8fbf9;box-shadow:0 5px 16px #173d2912}
 .journeyTabs button{border:0;border-radius:10px;padding:10px 7px;background:transparent;color:#567064;font:inherit;font-size:.82rem;font-weight:750;cursor:pointer}
 .journeyTabs button.active{background:#173d29;color:#fff;box-shadow:0 3px 9px #173d2930}
+.couponCountdown{display:inline-flex;align-items:center;gap:8px;margin:0 0 14px;padding:10px 14px;border:1px solid #e8c76c;border-radius:12px;background:#fff8df;color:#654e13;font-variant-numeric:tabular-nums}
+.couponCountdown strong{font-size:1.05rem}
+.journeyArrivalPrompt{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:14px 0;padding:12px 14px;border:1px solid #e8c76c;border-radius:14px;background:#fff8df}
+.journeyArrivalPrompt p{margin:0;flex:1 1 260px}
 @media(max-width:520px){.journeyTabs{gap:3px;margin-inline:-4px}.journeyTabs button{padding:9px 3px;font-size:.72rem}}
 .walkVerification{margin:18px 0;padding:18px;border:1px solid #dce8e1;border-radius:18px;background:linear-gradient(145deg,#f4fbf6,#f5f8fc);color:#193b2b}
 .verificationHead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -18,6 +22,9 @@
 .routeChoice p{margin:0;flex:1 1 320px}
 .routeChoice button{flex:0 0 auto}
 .routeChoiceMessage{color:#245b3d;font-weight:650}
+.preorderTotals{margin-top:12px;padding:12px 14px;border-radius:12px;background:var(--panel2);color:var(--fg)}
+.preorderTotals p{margin:4px 0;color:var(--muted)}
+.preorderTotals strong{display:block;margin-top:8px}
 .walkProgress{margin:20px 0;padding:clamp(20px,4vw,32px);border:1px solid var(--edge);border-radius:24px;background:var(--panel);color:var(--fg)}
 .walkProgressHeading{display:flex;align-items:center;justify-content:space-between;gap:16px}
 .walkProgressHeading>span{display:flex;align-items:center;gap:8px;font-size:.78rem;letter-spacing:.12em;font-weight:750;color:var(--muted)}
@@ -39,3 +46,30 @@
 .walkEncouragement p{flex:1;margin:0;color:var(--fg);min-height:2.8em;display:flex;align-items:center;line-height:1.4}
 .walkEncouragement button{font-size:.75rem;padding:8px 10px;flex-shrink:0}
 @media(max-width:520px){.walkEncouragement{flex-wrap:wrap}.walkEncouragement p{flex-basis:calc(100% - 36px)}.walkEncouragement button{margin-left:32px}}
+
+/* Keep the live map, next direction and walk percentage together on phone screens. */
+@media(max-width:600px){
+  .wrap:has(.journeyTabs) > .slab{padding:12px;margin:8px -4px;border-radius:16px}
+  .journeyTabs{margin:6px 0 8px;padding:4px}
+  .journeyTabs button{padding:8px 3px;font-size:.7rem}
+  .wrap:has(.journeyTabs) .couponCountdown{margin:0 0 6px;padding:6px 9px;font-size:.78rem}
+  .wrap:has(.journeyTabs) > .slab > h2{margin:3px 0 5px;font-size:1.05rem}
+  .wrap:has(.journeyTabs) > .slab > p{margin:4px 0;font-size:.75rem}
+  .wrap:has(.journeyTabs) .navigation-banner{margin:5px 0;padding:7px 10px;border-radius:10px;gap:1px;font-size:.8rem}
+  .wrap:has(.journeyTabs) .navigation-banner strong{font-size:1rem}
+  .wrap:has(.journeyTabs) .atlas{height:clamp(190px,31svh,250px);margin:5px 0 2px;border-radius:12px}
+  .wrap:has(.journeyTabs) .walkProgress{margin:2px 0 8px;padding:10px 12px;border-radius:13px}
+  .walkProgressHeading>span{font-size:.67rem;letter-spacing:.08em}
+  .walkProgressHeading>strong{font-size:1.3rem}
+  .walkProgressDistances{margin:5px 0;gap:10px}
+  .walkProgressDistances strong{font-size:1.25rem}
+  .walkProgressDistances strong small{font-size:.75rem}
+  .walkProgressDistances span{font-size:.67rem}
+  .walkProgressBar{height:9px}
+  .walkProgress .walkProgressMilestone{margin:5px 0 2px;font-size:.72rem}
+  .walkProgress .walkProgressSource{font-size:.65rem;line-height:1.35}
+  .walkEncouragement{display:none}
+  .wrap:has(.journeyTabs) .compass{margin:3px 0;font-size:.72rem}
+  .wrap:has(.journeyTabs) .turn-cues{margin:4px 0;gap:5px}
+  .wrap:has(.journeyTabs) .turn-cues span{padding:5px 8px;font-size:.7rem}
+}

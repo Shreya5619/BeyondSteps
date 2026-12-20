@@ -11,9 +11,9 @@ const examples = ["Ananya Rao","Kabir Shah","Meera Nair","Rohan Das","Isha Jain"
     name, distance:[18420,16210,14950,12100,9840,8360,7100,6240,4930,3520][i]
   }));
 const perks = [
-  ["1st place","25% off","Lunch at Green Bowl Kitchen"],
-  ["Places 2–3","Free coffee","With breakfast at Ember & Oak"],
-  ["Places 4–10","10% off","Pastries at The Morning Crumb"]
+  ["1st place","25% off","Lunch at Garden by Su"],
+  ["Places 2–3","Free side","With a bowl at Go Native"],
+  ["Places 4–10","10% off","Mediterranean bowls at Mezziki"]
 ];
 const km = (m:number) => (m/1000).toFixed(2)+" km";
 const date = (ms:number) => new Date(ms).toLocaleDateString("en-IN",{

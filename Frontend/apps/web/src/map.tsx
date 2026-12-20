@@ -136,17 +136,28 @@ export default function Atlas({
         data: { type: "FeatureCollection", features: [] },
       });
       m.addLayer({
+        id: POSITION_SOURCE + "-halo",
+        type: "circle",
+        source: POSITION_SOURCE,
+        paint: {
+          "circle-radius": 23,
+          "circle-color": "#3989ff",
+          "circle-opacity": 0.16,
+          "circle-blur": 0.55,
+        },
+      });
+      m.addLayer({
         id: POSITION_SOURCE + "-dot",
         type: "circle",
         source: POSITION_SOURCE,
         paint: {
-          "circle-radius": 9,
-          "circle-color": "#cf542e",
-          "circle-stroke-width": 3,
+          "circle-radius": 8,
+          "circle-color": "#2878e8",
+          "circle-stroke-width": 3.5,
           "circle-stroke-color": "#ffffff",
         },
       });
-      m.addLayer({id:POSITION_SOURCE+"-heading",type:"symbol",source:POSITION_SOURCE,layout:{"text-field":"▲","text-size":30,"text-allow-overlap":true,"text-rotate":["get","heading"],"text-rotation-alignment":"map"},paint:{"text-color":"#174d9b","text-halo-color":"#ffffff","text-halo-width":2}});
+      m.addLayer({id:POSITION_SOURCE+"-heading",type:"symbol",source:POSITION_SOURCE,layout:{"text-field":"\u25B2","text-size":21,"text-offset":[0,-1.35],"text-allow-overlap":true,"text-rotate":["get","heading"],"text-rotation-alignment":"map"},paint:{"text-color":"#1558b0","text-halo-color":"#ffffff","text-halo-width":2.5}});
 
       readyRef.current = true;
 
@@ -180,11 +191,13 @@ export default function Atlas({
     for (const venue of items) {
       bounds.extend([venue.lon, venue.lat]);
 
-      const dot = document.createElement("div");
+      const dot = document.createElement("button");
+      dot.type = "button";
       dot.className = "venue-pin";
-      dot.innerHTML = "<span></span>";
+      dot.setAttribute("aria-label", `Open ${venue.name}`);
+      dot.innerHTML = '<span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M7 3v7m3-7v7M7 7h3m-1.5 3v11M16 3v18m0-18c2.4 2.2 3 5.1 0 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>';
 
-      const mk = new maplibregl.Marker({ element: dot })
+      const mk = new maplibregl.Marker({ element: dot, anchor: "bottom" })
         .setLngLat([venue.lon, venue.lat])
         .setPopup(
           new maplibregl.Popup({ offset: 14, closeButton: false }).setText(
