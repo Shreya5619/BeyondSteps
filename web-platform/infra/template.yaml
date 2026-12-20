@@ -304,6 +304,13 @@
               },
               {
                 "Effect": "Allow",
+                "Action": "geo-maps:GetStaticMap",
+                "Resource": {
+                  "Fn::Sub": "arn:${AWS::Partition}:geo-maps:${AWS::Region}::provider/default"
+                }
+              },
+              {
+                "Effect": "Allow",
                 "Action": [
                   "s3:PutObject",
                   "s3:GetObject"
@@ -346,7 +353,8 @@
             "Properties": {
               "ApiId": { "Ref": "Http" },
               "Path": "/public/roads/past-routes",
-              "Method": "GET"
+              "Method": "GET",
+              "Auth": { "Authorizer": "NONE" }
             }
           },
           "WatchApi": {
