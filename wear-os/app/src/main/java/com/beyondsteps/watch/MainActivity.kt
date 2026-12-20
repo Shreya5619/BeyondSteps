@@ -2,6 +2,7 @@ package com.beyondsteps.watch
 
 import android.Manifest
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -14,6 +15,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -25,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -66,6 +69,8 @@ class MainActivity : ComponentActivity() {
         var recording by remember { mutableStateOf(getSharedPreferences("watch_session", MODE_PRIVATE).getBoolean("recording", false)) }
         var syncing by remember { mutableStateOf(false) }
         var status by remember { mutableStateOf<JSONObject?>(null) }
+        var routeMap by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+        var routeMapMessage by remember { mutableStateOf("Loading AWS walking route…") }
         var coupon by remember { mutableStateOf("") }
         var couponExpires by remember { mutableStateOf(0L) }
         var rewardChecked by remember { mutableStateOf(false) }
@@ -75,10 +80,17 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(session?.journeyId) {
             val active = session ?: return@LaunchedEffect
             rewardChecked = false
+            var lastMapRefresh = 0L
             while (true) {
                 try {
                     val snapshot = withContext(Dispatchers.IO) { WatchApi.status(active) }
                     status = snapshot
+                    if (routeMap == null || System.currentTimeMillis() - lastMapRefresh >= 60000) try {
+                        val map = withContext(Dispatchers.IO) { WatchApi.map(active) }
+                        val bytes = android.util.Base64.decode(map.getString("image"), android.util.Base64.DEFAULT)
+                        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                        if (decoded != null) { routeMap = decoded; routeMapMessage = ""; lastMapRefresh = System.currentTimeMillis() }
+                    } catch (e: Exception) { if (routeMap == null) routeMapMessage = if (e is WatchApiFailure && e.status == 404) "Waiting for walking route…" else "Route map unavailable · retrying" }
                     distance = snapshot.optDouble("distance")
                     destinationDistance = snapshot.optInt("destinationDistanceM", 0)
                     stepCount = snapshot.optLong("steps")
@@ -124,6 +136,8 @@ class MainActivity : ComponentActivity() {
                         if (!recording) Button(modifier = Modifier.fillMaxWidth(.8f).height(32.dp), onClick = { val permissions = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACTIVITY_RECOGNITION); if (Build.VERSION.SDK_INT >= 33) permissions.add(Manifest.permission.POST_NOTIFICATIONS); permissionLauncher.launch(permissions.toTypedArray()) }, shape = CircleShape) { Text("Start journey", fontSize = 11.sp, maxLines = 1, softWrap = false) }
                         OutlinedButton(modifier = Modifier.fillMaxWidth(.8f).height(32.dp), enabled = !syncing, onClick = { syncing = true; error = ""; scope.launch { try { val result = withContext(Dispatchers.IO) { WatchApi.simulateArrival(active) }; stopTracking(); recording = false; rewardChecked = true; coupon = result.optString("code"); couponExpires = result.optLong("expiresAt"); status = result; state = "Reward unlocked" } catch (e: Exception) { error = e.message ?: "Could not simulate arrival" } finally { syncing = false } } }, shape = CircleShape) { Text("Simulate arrival", fontSize = 10.sp, maxLines = 1, softWrap = false) }
                         ProgressCard(active.title, distance, active.targetKm, progress, state)
+                        if (routeMap != null) Image(bitmap = routeMap!!, contentDescription = "Amazon Location map showing the planned walking route", modifier = Modifier.fillMaxWidth(.9f).height(128.dp).clip(RoundedCornerShape(18.dp)))
+                        else Text(routeMapMessage, fontSize = 9.sp, color = Color.LightGray, textAlign = TextAlign.Center)
                         DirectionCard(status?.optString("nextDirection", "Continue straight") ?: "Continue straight", status?.optInt("nextTurnDistanceM", destinationDistance) ?: destinationDistance, destinationDistance, active.targetKm, distance)
                         Text("$stepCount steps · $durationMinutes min", fontSize = 10.sp, textAlign = TextAlign.Center, color = Color.LightGray)
                         Spacer(Modifier.height(3.dp))

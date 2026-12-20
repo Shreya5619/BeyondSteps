@@ -22,6 +22,7 @@ object WatchApi {
         return WatchSession(result.getString("accessToken"), result.getString("deviceId"), journey.getString("id"), journey.optString("title", "Your walk"), journey.optDouble("targetKm", 1.0), journey.optString("deal", "Reward unlocked"))
     }
     fun status(session: WatchSession): JSONObject = request("/status", "GET", session.token, null)
+    fun map(session: WatchSession): JSONObject = request("/map", "GET", session.token, null)
     fun arrive(session: WatchSession): JSONObject = request("/arrive", "POST", session.token, JSONObject())
     fun reward(session: WatchSession): JSONObject = request("/reward", "POST", session.token, JSONObject())
     fun simulateArrival(session: WatchSession): JSONObject = request("/simulate-arrival", "POST", session.token, JSONObject())
