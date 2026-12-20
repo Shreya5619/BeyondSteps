@@ -51,8 +51,6 @@ Initial weights and thresholds live in backend `verificationConfig`:
 | Movement plausibility | 15% | High-speed intervals and GPS movement patterns. |
 | Distance and duration consistency | 10% | Verified distance relative to the target. |
 
-Classifications are experimental: **80–100 Verified**, **60–79 Needs additional verification**, and **below 60 Not verified**. Weights, score thresholds, minimum sample count, and minimum reliable coverage are configurable starting values for calibration against reviewed sessions.
-
 ## Mandatory reward conditions
 
 Confidence alone cannot issue a live reward. The backend independently requires:

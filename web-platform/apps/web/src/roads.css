@@ -30,6 +30,7 @@
 .pastRouteList button[aria-pressed=true],.pastRouteList .selectedPastRoute{border-color:#16975c;background:#eff9f2;box-shadow:0 0 0 2px #16975c20}
 .pastRouteList span,.pastRouteHeading p{color:#687a70;font-size:.85rem}
 .pastRouteDetail{min-width:0;padding:18px;border:1px solid #e0e9e4;border-radius:18px;background:#fff}
+.pastRouteEvidenceImage{display:block;width:100%;height:auto;max-height:680px;object-fit:contain;border:1px solid #e0e9e4;border-radius:14px;background:#f6faf7}
 .pastRouteHeading{display:flex;justify-content:space-between;gap:12px;align-items:start;flex-wrap:wrap}
 .pastRouteHeading h3{margin:5px 0}
 .pastRouteHeading p{margin:0}

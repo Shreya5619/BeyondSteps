@@ -130,7 +130,7 @@ export async function pastRoutes(e:Engine){
  // historical analytics from administrators.
  const journeys=rows.map(({data:j})=>j).filter((j:any)=>j.mode==='walk'&&Number.isFinite(j.completedAt)&&!['cancelled','expired'].includes(j.state))
   .sort((a:any,b:any)=>b.completedAt-a.completedAt).slice(0,100)
- return Promise.all(journeys.map(async (j:any)=>{const venue=await e.venue(j.venue),s=j.walkSession??{},durationSeconds=s.startedAt&&(s.endedAt??j.completedAt)?Math.max(0,((s.endedAt??j.completedAt)-s.startedAt)/1000):undefined;return {
+ return Promise.all(journeys.map(async (j:any)=>{const venue=await e.venue(j.venue),s=j.walkSession??{},durationSeconds=s.startedAt&&(s.endedAt??j.completedAt)?Math.max(0,((s.endedAt??j.completedAt)-s.startedAt)/1000):undefined,reportedSpeeds=(s.track??[]).map((p:any)=>p.reportedSpeedKmh).filter((speed:any)=>Number.isFinite(speed)&&speed>0),movingSpeeds=(s.movingSpeeds??[]).filter((speed:any)=>Number.isFinite(speed)&&speed>0),observedWalkingSpeed=reportedSpeeds.length?reportedSpeeds.reduce((sum:number,speed:number)=>sum+speed,0)/reportedSpeeds.length:movingSpeeds.length?movingSpeeds.reduce((sum:number,speed:number)=>sum+speed,0)/movingSpeeds.length:undefined;return {
    id:j.id.slice(-8).toUpperCase(),completedAt:j.completedAt,arrivedAt:j.arrivedAt??null,title:venue?.name??j.venue,venue:venue?.name??j.venue,
    distance:j.distance,targetKm:j.targetKm,simulated:!!j.simulated,routeVersion:j.routeVersion??null,
    distances:{rawGpsM:j.rawDistance,filteredM:j.filteredDistance,verifiedWalkingM:j.verifiedDistance},
@@ -142,7 +142,7 @@ export async function pastRoutes(e:Engine){
     highSpeedFixes:s.highSpeedFixes,sustainedVehicleIntervals:s.sustainedVehicleIntervals,accurateFixes:s.accurateFixes,
     averageAccuracyM:s.acceptedFixes&&Number.isFinite(s.accuracyTotal)?s.accuracyTotal/s.acceptedFixes:null,
     maxGapSeconds:s.maxGapSeconds,coveredSeconds:s.coveredSeconds,coverageRatio:s.coverageRatio,stationaryDriftM:s.stationaryDriftM,
-    averageSpeedKmh:s.averageSpeedKmh,averageMovingSpeedKmh:s.averageMovingSpeedKmh,medianSpeedKmh:s.medianSpeedKmh,maxRawSpeedKmh:s.maxRawSpeedKmh,maxSustainedSpeedKmh:s.maxSustainedSpeedKmh,p95SpeedKmh:s.p95SpeedKmh,
+    averageSpeedKmh:s.averageSpeedKmh&&s.averageSpeedKmh>0?s.averageSpeedKmh:durationSeconds?(j.filteredDistance??j.verifiedDistance??j.distance)/durationSeconds*3.6:s.averageSpeedKmh,averageMovingSpeedKmh:s.averageMovingSpeedKmh&&s.averageMovingSpeedKmh>0?s.averageMovingSpeedKmh:observedWalkingSpeed,medianSpeedKmh:s.medianSpeedKmh,maxRawSpeedKmh:s.maxRawSpeedKmh,maxSustainedSpeedKmh:s.maxSustainedSpeedKmh,p95SpeedKmh:s.p95SpeedKmh,
     routeChecks:s.routeChecks,routeAdherentFixes:s.routeAdherentFixes,track:s.track??[]
    }:null,plannedRoute:j.plannedRoute??null
   }}))

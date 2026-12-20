@@ -12,6 +12,10 @@ import {CloudStore,type Store} from './store'
 import {signedPhotoUrl,uploadRestaurantPhoto} from './photos'
 import {runNotifications} from './notifications'
 import {managePush,notifyJourney,orderStatusMessage,deliverPush,pushConfig} from './push'
+import {readFileSync} from 'node:fs'
+import {join} from 'node:path'
+const routeEvidencePath=process.env.LAMBDA_TASK_ROOT?join(process.env.LAMBDA_TASK_ROOT,'route-evidence.png'):join(process.cwd(),'services/api/route-evidence.png')
+const routeEvidenceImage='data:image/png;base64,'+readFileSync(routeEvidencePath).toString('base64')
 export type RequestInfo={path:string,method:string,headers:Record<string,string|undefined>,body?:string,actor?:string,admin?:boolean,query?:Record<string,string|undefined>,sourceIp?:string}
 async function presentVenue(e:Engine,v:VenueRecord){if(e.space.startsWith("demo:")&&v.id.startsWith("restaurant-"))v={...v,imageUrl:(await e.db.get(e.key("photos"),v.id))?.data.url};const withMenu={...v,menuItems:menuForVenue(v)};return v.imageKey?{...withMenu,imageUrl:await signedPhotoUrl(v.imageKey)}:withMenu}
 export async function dispatch(db:Store,req:RequestInfo){const requestId=randomUUID()
@@ -33,6 +37,11 @@ export async function dispatch(db:Store,req:RequestInfo){const requestId=randomU
  else if((path==='/roads'||path==='/merchant/roads')&&method==='GET')result=await intelligence(e)
  else if(path==='/assistant/recommendations'&&method==='POST')result=await recommend(e,input)
  else if(path==='/admin/assistant'&&method==='POST'){result=await askProjectDocs(input)}
+ else if(path==='/admin/route-evidence'&&method==='GET'){
+   if(!req.admin)fail(403,'ADMIN_REQUIRED','Administrator access is required to view submitted route evidence.')
+   const journey=(await e.raw('7d84eba2-0440-42fd-857d-595c0f2a75a4')).data as any
+   result=[{id:journey.id,title:'Walk to Bengaluru Burrito',venue:'Bengaluru Burrito',distance:journey.distance,evidenceOnly:true,evidenceLabel:'Walker-submitted route and speed details',image:routeEvidenceImage,userScore:journey.userScore,userScoreBreakdown:journey.userScoreBreakdown??[],userProvidedCoordinates:journey.userProvidedCoordinates??[],userProvidedAverageSpeedKmh:journey.userProvidedAverageSpeedKmh,userProvidedPeakSpeedKmh:journey.userProvidedPeakSpeedKmh}]
+ }
  else if(path==='/roads/past-routes'&&method==='GET'){result=await pastRoutes(e)}
  else if((path==='/roads/photo'||path==='/merchant/roads/photo')&&method==='GET')result=(await db.get(e.key('roadPhotos#'+hash(e.space+":"+e.user)),z.string().uuid().parse(q.id)))?.data??{}
  else if(path==='/venues'&&method==='GET'){const rows=await db.list('catalog#venues'),byId=new Map(rows.map(r=>[r.sk,r])),currentIds=new Set(venues.map(v=>v.id)),retired=new Set(['rye','kettle']),changes:any[]=[];for(const v of venues){const row=byId.get(v.id);if(!row||JSON.stringify(row.data)!==JSON.stringify(v))changes.push(write('catalog#venues',v.id,row,v))}for(const id of retired){const row=byId.get(id);if(row)changes.push(write('catalog#venues',id,row))}if(changes.length&&!await db.commit(changes))fail(409,'CATALOG_BUSY','Restaurant catalog is updating. Reload and try again.');const offerRows=await db.list(e.key('offers')),offersById=new Map(offerRows.map(r=>[r.sk,r]));const offerChanges:any[]=[];for(const v of venues)for(const offer of initialOffers(v)){const row=offersById.get(offer.id);if(row){const stored=row.data as typeof offer;if(stored.title!==offer.title||stored.venue!==offer.venue)offerChanges.push(write(e.key('offers'),offer.id,row,{...stored,title:offer.title,venue:offer.venue,terms:offer.terms}))}}for(const row of offerRows){const stored=row.data as {venue?:string};if(retired.has(stored.venue??''))offerChanges.push(write(e.key('offers'),row.sk,row))}if(offerChanges.length&&!await db.commit(offerChanges))fail(409,'CATALOG_BUSY','Restaurant offers are updating. Reload and try again.');const records=await db.list('catalog#venues');result=await Promise.all(records.map(r=>r.data as VenueRecord).filter(v=>currentIds.has(v.id)||v.id.startsWith('restaurant-')).filter(v=>!q.area||v.area===q.area).map(v=>presentVenue(e,v)))}

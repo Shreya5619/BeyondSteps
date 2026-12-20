@@ -363,8 +363,8 @@ export function Journey() {
               )}
               {routeError ? <p role="alert">{routeError} <button onClick={()=>retryRoute(n=>n+1)}>Retry route</button></p> : !route && <p>Finding a walking route…</p>}
               {journeyTab==="progress"&&j.mode==="walk"&&['reserved','active','available'].includes(j.state)&&<WalkProgress key={j.id} distance={j.distance} targetKm={j.targetKm} state={j.state==='available'?'active':j.state} simulated={j.simulated}/>}
-              {journeyTab==="progress"&&<Suspense fallback={<p>Loading map…</p>}>
-                <Link to="/roads" onClick={()=>sessionStorage.setItem("roadQuery",JSON.stringify({venue:v.id,from:origin,targetKm:Math.max(0,j.targetKm-j.distance/1000)}))}>Compare routes in Road Intelligence</Link>
+              {(journeyTab==="progress"||journeyTab==="report")&&<Suspense fallback={<p>Loading map…</p>}>
+                {journeyTab==="progress"&&<Link to="/roads" onClick={()=>sessionStorage.setItem("roadQuery",JSON.stringify({venue:v.id,from:origin,targetKm:Math.max(0,j.targetKm-j.distance/1000)}))}>Compare routes in Road Intelligence</Link>}
                 <Atlas items={[v]} line={route?.line} position={j.state === "reserved" ? origin : position?{...position,heading}:undefined}
                   roadSegments={(route?.alternatives?.find((x:any)=>x.selected)?.parts ?? []).map((part:any)=>({
                     ...part,
@@ -608,7 +608,7 @@ export function Reward() {
             <strong>{j.title}</strong>
           </div>
           <p><Footprints/> {j.targetKm} km goal · {(j.distance/1000).toFixed(2)} km walked</p>
-          {j.walkSession?.averageSpeedKmh!==undefined && <p><Footprints/> Average walking speed: {j.walkSession.averageSpeedKmh.toFixed(1)} km/h{j.verification?.simulated?' · simulated walk':''}</p>}
+          {j.walkSession?.averageMovingSpeedKmh!==undefined && <p><Footprints/> Average walking speed: {j.walkSession.averageMovingSpeedKmh.toFixed(1)} km/h{j.verification?.simulated?' · simulated walk':''}</p>}
           {j.verification && <section className="walkVerification" aria-label="Walking verification assessment">
             <div className="verificationHead"><strong>{j.verification.status}</strong><span>{j.verification.simulated?"Risk score unavailable · simulated journey":`Risk assessment · ${j.verification.score}/100`}</span></div>
             <p>GPS is one signal. Your reward requires enough verified walking distance and a reliable fix near the restaurant.</p>

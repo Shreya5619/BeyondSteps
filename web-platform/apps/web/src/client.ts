@@ -11,8 +11,8 @@ export const room=sessionStorage.getItem('room')!
 export const demo=!auth||sessionStorage.getItem('mode')!=='live'
 export async function api<T=any>(path:string,body?:unknown,requestId?:string,method?:string):Promise<T>{
  const headers:Record<string,string>={'Content-Type':'application/json'}
- const publicPastRoutes=path==='/roads/past-routes'
- const useDemoApi=demo&&!publicPastRoutes
+ const publicPastRoutes=path==='/roads/past-routes'&&!demo
+ const useDemoApi=demo
  if(useDemoApi){headers['x-demo-room']=room;headers['x-demo-role']=location.pathname.startsWith('/merchant')?'merchant':'customer'}
  else if(!publicPastRoutes){const u=await auth!.getUser();if(!u||u.expired)throw Error('Sign in again from Profile.');headers.Authorization='Bearer '+u.access_token}
  if(requestId)headers['idempotency-key']=requestId
